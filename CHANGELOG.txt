@@ -16,6 +16,8 @@ QUEUE
   - Jobs skipped on purpose from the space dialog collect in a window of
     fixed size: one line per drive, every job in a list that scrolls. It no
     longer grew past the screen with a long queue.
+  - Unpacking a .ffpfsc or .exfat image shows its speed on the job card;
+    it showed "-" before. German: "Tempo" reads "Geschwindigkeit".
 
 ────────────────────────────────────────────────────────────────────────
   v2.7.2

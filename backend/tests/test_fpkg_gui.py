@@ -1106,6 +1106,8 @@ try:
     _pw._handle_line("[#############-------------------]  42% extract @ 812.40 MB/s ETA 57s")
     ok("progress.silent-step-bars", _pw.phase == "Extracting" and _pw.speed == "812.40 MB/s",
        f"phase={_pw.phase} speed={_pw.speed}")
+    _pw._handle_line("[####] 52% extract (media/stripped/gs/bin.zip) @ 80.12 MB/s")
+    ok("progress.image-extract-speed", _pw.speed == "80.12 MB/s", f"speed={_pw.speed}")
     _cpk = S / "chain_src" / "Title.pkg"; _cpk.parent.mkdir(exist_ok=True); _cpk.write_bytes(b"\x7fCNT")
     _cji = m.GameItem.from_chain(_cpk, to="ffpfsc")
     _ccmd = ["py", "cli.py", str(_cpk), str(OUT), "--to", "ffpfsc", "--backport-target", "10.01"]

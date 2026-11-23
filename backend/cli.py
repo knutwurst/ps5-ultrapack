@@ -491,7 +491,7 @@ def _extract_inner_exfat_to(image: Path, dest: Path, overwrite: bool = False, me
         for d in dirs:
             (dest / Path(d.rel_path)).mkdir(parents=True, exist_ok=True)
         total = sum(int(f.length) for f in files)
-        done, last_pct = 0, -1
+        done, last_pct, t0 = 0, -1, time.monotonic()
         for f in files:
             rel = f.rel_path.strip("/")
             out = dest / Path(rel)
@@ -507,7 +507,7 @@ def _extract_inner_exfat_to(image: Path, dest: Path, overwrite: bool = False, me
                         pct = min(99, int(done * 100 / total)) if total else 99
                         if pct != last_pct:
                             last_pct = pct
-                            print(f"[####] {pct}% extract ({rel})", flush=True)
+                            print(f"[####] {pct}% extract ({rel}){_extract_rate(done, t0)}", flush=True)
                 _place_extracted(part, out, rel, overwrite)
             except BaseException:
                 _unlink_quiet(part)
@@ -636,6 +636,12 @@ def param_report(root: Path) -> int:
     return 0
 
 
+def _extract_rate(done: int, t0: float) -> str:
+    """' @ 80.12 MB/s' averaged since the start, empty for the first 3 s"""
+    secs = time.monotonic() - t0
+    return f" @ {_fmt_rate(done / secs)}" if secs >= 3 and done > 0 else ""
+
+
 def _unsafe_member(name: str) -> bool:
     """could escape dest on some OS: drive letter or stream, backslash, '..', NUL"""
     if "\\" in name or ":" in name or "\x00" in name:
@@ -715,6 +721,7 @@ def extract_pfs_members(image_path, members, dest_dir, overwrite: bool = False) 
                 pass
         done = 0
         last_pct = -1
+        t0 = time.monotonic()
         for rel, ino in targets:
             out = dest_dir / Path(rel)
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -730,7 +737,7 @@ def extract_pfs_members(image_path, members, dest_dir, overwrite: bool = False) 
                             pct = min(99, int(done * 100 / total_bytes))
                             if pct != last_pct:
                                 last_pct = pct
-                                print(f"[####] {pct}% extract ({rel})", flush=True)
+                                print(f"[####] {pct}% extract ({rel}){_extract_rate(done, t0)}", flush=True)
                 _place_extracted(part, out, rel, overwrite)
             except BaseException:
                 _unlink_quiet(part)
