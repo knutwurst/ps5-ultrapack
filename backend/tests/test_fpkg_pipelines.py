@@ -199,6 +199,19 @@ def test_chain1_folder_pkg_folder(r: Runner):
     rc, log = r.run_tool(["validate", str(pkg)])
     r.check("chain1.validate", rc == 0, "17/17 checks pass" if "0 failed" in log else "",
             log[-400:])
+    r.check("chain1.validate.digests", re.search(r"\[ok\s*\]\s+cnt\.digests", log) is not None,
+            "the header's digests match its entries", log[-400:])
+    # a changed byte in a CNT entry (param.json sits last in the package) fails the digest check
+    bent = out_pkg / "bent.pkg.bin"
+    buf = bytearray(pkg.read_bytes())
+    at, blog = buf.rfind(b'"titleId"'), ""
+    if at > 0:
+        buf[at + 1] ^= 0x20
+        bent.write_bytes(bytes(buf))
+        _, blog = r.run_tool(["validate", str(bent)])
+        bent.unlink()
+    r.check("chain1.validate.changed-entry", at > 0 and re.search(r"\[FAIL\]\s+cnt\.digests", blog) is not None,
+            "a changed entry fails cnt.digests", (blog if at > 0 else "no param.json in the package")[-400:])
 
     rc, log = r.run_cli(["placeholder", str(out_ext), "--fpkg-extract", str(pkg)])
     r.check("chain1.extract.rc", rc == 0, f"exit {rc}", log[-400:])

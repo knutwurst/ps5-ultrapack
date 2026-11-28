@@ -114,10 +114,18 @@ class ParamJson(unittest.TestCase):
         self.assertEqual([x["level"] for x in rows], ["fail", "fail", "fail", "warn", "pass"])
         fix = {x["check"]: x["fix"] for x in rows}
         self.assertEqual(fix, {"file": None, "cnt.playgo-layout": r.FIX_PLAYGO, "image.icon0.png": r.FIX_REBUILD,
-                               "eboot.magic": r.FIX_REBUILD, "cnt.wrap": None})
+                               "eboot.magic": r.FIX_REBUILD, "cnt.wrap": r.FIX_REBUILD})
         s = r.summary(rows)
         self.assertEqual((s["fail"], s["warn"], s["unfixable"], s["fixes"]),
-                         (3, 1, 1, {r.FIX_PLAYGO, r.FIX_REBUILD}))
+                         (3, 1, 0, {r.FIX_PLAYGO, r.FIX_REBUILD}))
+
+    def test_a_foreign_wrap_is_rebuilt_changed_entries_are_not(self):
+        game = {"ident": {"content_type": 32}}
+        wrap = {"Check": "cnt.wrap", "Level": "fail", "Message": "does not verify with the fPKG key"}
+        ok = {"Check": "cnt.digests", "Level": "pass", "Message": "27 entries match"}
+        bad = {"Check": "cnt.digests", "Level": "fail", "Message": "1 of 27 entries differ"}
+        self.assertEqual(r.verdict({**game, "results": [wrap, ok]})["state"], "rebuild")
+        self.assertEqual(r.verdict({**game, "results": [wrap, bad]})["state"], "problem")
 
 
 def _ucp(entries, good=True) -> bytes:

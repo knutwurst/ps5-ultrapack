@@ -22,6 +22,10 @@ QUEUE
     package's file list names under sce_sys/ and a package keeps as its own
     entries (param.json, trophy and network data). Such packages showed
     "8 of 186 files missing" although nothing was missing.
+  - Library check compares a package's header digests with its entries.
+    A package whose signature fails while every digest matches was signed
+    by another tool: Rebuild signs it anew. If an entry differs from its
+    digest, the content was changed and the check offers no rebuild.
 
 ────────────────────────────────────────────────────────────────────────
   v2.7.2

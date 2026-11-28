@@ -75,6 +75,7 @@ internal static partial class Program
         Console.WriteLine("  version");
         Console.WriteLine("  inspect       <pkg>                              [--json]");
         Console.WriteLine("  list-inner    <pkg> [--passcode P]");
+        Console.WriteLine("  path-hash     <path>...   (the hash playgo-hash-table.dat holds for a path)");
         Console.WriteLine("  ampr-index    <folder>          (re)write <folder>/ampr_emu.index (AMPRIDX3) over its files");
         Console.WriteLine("      One JSON object on stdout: the /app0 tree (files with logical sizes, every");
         Console.WriteLine("      directory, CNT-lifted sce_sys metadata tagged \"source\":\"cnt\") — read via");
@@ -714,9 +715,21 @@ internal static partial class Program
         {
             bool okSig = ProsperoPackageArchive.VerifyCntMetadataSignature(pkg);
             if (okSig) Ok("cnt.wrap", "RSA-3072 public wrap verifies");
-            else       Fail("cnt.wrap", "RSA-3072 public wrap DID NOT verify — CNT tampered or wrong keys");
+            else       Fail("cnt.wrap", "RSA-3072 wrap does not verify with the fPKG key: signed by another tool, or the header was edited");
         }
         catch (Exception ex) { Fail("cnt.wrap", "check threw: " + ex.Message); }
+
+        // the header's digests against the entries: a wrong wrap over matching digests is a foreign key, not changed content
+        try
+        {
+            var integ = ProsperoPackageArchive.VerifyCntEntryDigests(pkg, passcode, default, null);
+            if (integ.Mismatches.Count == 0)
+                Ok("cnt.digests", $"{integ.CheckedEntryCount} entries match the digests the header records");
+            else
+                Fail("cnt.digests", $"{integ.Mismatches.Count} of {integ.CheckedEntryCount} entries differ from the digests the header records: "
+                     + string.Join("; ", integ.Mismatches.Take(3)));
+        }
+        catch (Exception ex) { Fail("cnt.digests", "check threw: " + ex.Message); }
 
         // Required CNT entries
         Step("cnt");

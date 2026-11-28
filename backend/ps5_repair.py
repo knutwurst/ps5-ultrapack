@@ -148,6 +148,8 @@ def fix_for(check: str, level: str, message: str) -> str | None:
         return FIX_REBUILD
     if check == "inner.junk":              # the rebuild never reads OS junk (library patch 8)
         return FIX_REBUILD
+    if check == "cnt.wrap":                # the fPKG key is public: the rebuild signs the same content anew
+        return FIX_REBUILD
     return None
 
 
