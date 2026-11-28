@@ -7658,8 +7658,14 @@ def _ps5_repair_module():
     return ps5_repair
 
 
+def _ps5_row_args(args: dict) -> dict:
+    """whole numbers get the reader's thousands separator"""
+    return {k: i18n.number(f"{v:,}") if isinstance(v, int) and not isinstance(v, bool) else v
+            for k, v in args.items()}
+
+
 def _ps5_row_text(r: dict) -> str:
-    return tr(r["tmpl"], **r["args"]) if r.get("tmpl") else r["text"]
+    return tr(r["tmpl"], **_ps5_row_args(r["args"])) if r.get("tmpl") else r["text"]
 
 
 def _ps5_console_fw() -> str:
@@ -8195,6 +8201,7 @@ class LibraryCheckView:
         self._q = queue.Queue()
         self._busy = False
         self._stop = threading.Event()
+        self._deep_now = None                 # (package name, percent) while a thorough check reads it
         self._results: list[dict] = []        # {path, state, game, reasons, rows}
         v = self.frame = kit.frame(parent)
         v.grid_columnconfigure(0, weight=1)
@@ -8244,9 +8251,9 @@ class LibraryCheckView:
         ctk.CTkCheckBox(bottom, text="Show only packages with problems", variable=self.only_bad_var, fg_color=ACCENT,
                         hover_color=ACCENT_HOVER, text_color=MUTED, checkbox_width=16, checkbox_height=16,
                         command=self._render).pack(side="left")
-        # PS4 packages carry a checksum over all game data; checking it reads every byte
+        # every block of the game data against its checksum: reads every byte of each package
         self.deep_var = tk.BooleanVar(value=False)
-        ctk.CTkCheckBox(bottom, text="Thorough: read all game data of PS4 packages (slow)", variable=self.deep_var,
+        ctk.CTkCheckBox(bottom, text="Thorough: read all game data (slow)", variable=self.deep_var,
                         fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=MUTED, checkbox_width=16,
                         checkbox_height=16).pack(side="left", padx=(16, 0))
         self.rebuild_btn = ctk.CTkButton(bottom, text="Rebuild broken", width=160, fg_color=ACCENT,
@@ -8279,7 +8286,7 @@ class LibraryCheckView:
     def _scan_or_stop(self):
         if self._busy:
             self._stop.set()
-            self.status_var.set("Stopping after this package…")
+            self.status_var.set("Stopping…" if self._deep_now else "Stopping after this package…")
         else:
             self.scan()
 
@@ -8293,6 +8300,7 @@ class LibraryCheckView:
         self._busy = True
         self._stop.clear()
         self._results = []
+        self._deep_now = None
         self._render()
         self._refresh_buttons()
         self.status_var.set("Looking for packages…")
@@ -8319,7 +8327,8 @@ class LibraryCheckView:
                     elif m.fpkg.is_ps4(p):
                         info = m.examine_ps4(p, full=deep)
                     else:
-                        info = m.examine(p, scratch=scratch)
+                        info = m.examine(p, scratch=scratch, full=deep, should_stop=self._stop.is_set,
+                                         on_progress=lambda pct, name=p.name: self._q.put(("deep", (name, pct))))
                     res = m.verdict(info, fw)
                 except Exception as e:
                     res = {"state": "error", "game": False, "reasons": [str(e)], "rows": []}
@@ -8338,7 +8347,10 @@ class LibraryCheckView:
                 kind, val = self._q.get_nowait()
                 if kind == "total":
                     self._total = val
+                elif kind == "deep":
+                    self._deep_now = val
                 elif kind == "one":
+                    self._deep_now = None
                     self._results.append(val)
                     self._insert(val)
                 elif kind == "done":
@@ -8361,7 +8373,11 @@ class LibraryCheckView:
         bad = len(self._broken())
         other = sum(1 for r in self._results if r["state"] in ("problem", "error"))
         if not done:
-            return tr("Checked {n} of {total} packages…", n=n, total=total)
+            text = tr("Checked {n} of {total} packages…", n=n, total=total)
+            if self._deep_now:
+                text += " " + tr("Reading all game data of {name}: {pct} %", name=self._deep_now[0],
+                                 pct=self._deep_now[1])
+            return text
         if not n:
             return tr("No PS5 packages found in this folder.")
         text = plural(n, "1 package checked: {ok} fine, {bad} to rebuild, {other} with problems a rebuild cannot fix.",
@@ -8382,7 +8398,7 @@ class LibraryCheckView:
     @staticmethod
     def _hints(r: dict) -> list[str]:
         """hints that leave a package fine, e.g. a folder the dump tool left in it"""
-        return [tr(x["tmpl"], **x["args"]) if x.get("tmpl") else x["text"] for x in r.get("rows") or []
+        return [_ps5_row_text(x) for x in r.get("rows") or []
                 if x["level"] == "warn" and str(x["check"]).startswith(("inner.leftover.", "inner.complete", "eboot.magic"))]
 
     def _label(self, r: dict) -> str:

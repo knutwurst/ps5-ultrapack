@@ -3226,6 +3226,16 @@ try:
         ok("library.scan-reads-packages", [Path(r["path"]).name for r in _lv._results] == [_lp.name]
            and _lv._results[0]["state"] == "ok" and "1 packages checked" not in _lv.status_var.get(),
            f"{[(Path(r['path']).name, r['state'], r['reasons']) for r in _lv._results]} {_lv.status_var.get()}")
+        # Thorough also checks every image block of a PS5 package and shows how far it got
+        _seen, _put0 = [], _lv._q.put
+        _lv._q.put = lambda item, *a, **k: (_seen.append(item[1]) if item[0] == "deep" else None, _put0(item, *a, **k))
+        _lv.deep_var.set(True); _lv.scan()
+        pump(lambda: not _lv._busy, timeout=120.0)
+        _lv.deep_var.set(False); del _lv._q.put; root.update()
+        _brow = next((x for x in (_lv._results[0].get("rows") or []) if x["check"] == "data.blocks"), {})
+        ok("library.thorough-blocks", _lv._results[0]["state"] == "ok" and _brow.get("level") == "pass"
+           and bool(_seen) and _seen[-1][0] == _lp.name,
+           f"{_lv._results[0]['state']} {_brow} {_seen[-3:]}")
         _lv._results[0]["state"] = "rebuild"; _lv._results[0]["reasons"] = ["inner.junk: 3 OS junk file(s)"]
         _lv._results[0]["rows"] = [{"check": "inner.junk", "level": "fail", "fix": "rebuild", "text": "x"}]
         _lv._render(); _lv._refresh_buttons()

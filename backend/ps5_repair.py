@@ -399,8 +399,10 @@ def dump_leftovers(entries) -> list[dict]:
     return out
 
 
-def examine(pkg, scratch=None, neighbours: bool = False) -> dict:
-    """reads the package in place; scratch only gets a few small files"""
+def examine(pkg, scratch=None, neighbours: bool = False, full: bool = False, on_progress=None,
+            should_stop=None) -> dict:
+    """reads the package in place; scratch only gets a few small files. full also checks every
+    image block against its checksum, which reads the whole package"""
     pkg = Path(pkg)
     out = {"ident": {}, "results": [], "param": None, "files": 0, "keystone": None, "keystone_fp": "",
            "sfo": False, "error": ""}
@@ -468,6 +470,12 @@ def examine(pkg, scratch=None, neighbours: bool = False) -> dict:
         out["complete"] = fpkg.completeness(pkg)
     except Exception as e:
         out["complete"] = {"checkable": False, "reason": str(e)}
+    if full:
+        try:
+            out["blocks"] = fpkg.verify_blocks(pkg, on_progress=on_progress, should_stop=should_stop) \
+                or {"stopped": True}
+        except Exception as e:
+            out["blocks"] = {"error": str(e)}
     if neighbours:
         out["related"] = related(pkg, str(out["ident"].get("title_id") or ""), scratch)
     return out
@@ -565,6 +573,29 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
             own("ps4.changed", "Package", "info", None,
                 "system files changed after packing ({checks}); usual for fake packages",
                 checks=", ".join(changed))
+    b = info.get("blocks")
+    if b:
+        if b.get("error"):
+            own("data.blocks", "Image", "warn", None, "the thorough check did not run: {error}", error=b["error"])
+        elif b.get("stopped"):
+            own("data.blocks", "Image", "info", None, "thorough check stopped before the end")
+        elif b.get("bad"):
+            # the header checksums are fine, the data is not: a rebuild would carry the damage along
+            ranges = b.get("ranges") or []
+            total = int(b.get("total") or 0)
+            own("data.blocks", "Image", "fail", None,
+                ("{bad} of {total} image blocks are damaged ({size} in one range, at {pct} % of the image): "
+                 "the file is broken, get it again; a rebuild would keep the damage") if len(ranges) == 1 else
+                ("{bad} of {total} image blocks are damaged ({size} in {n} ranges, the first at {pct} % of the "
+                 "image): the file is broken, get it again; a rebuild would keep the damage"),
+                bad=int(b["bad"]), total=total, size=_size_text(int(b["bad"]) * 0x10000), n=len(ranges),
+                pct=(ranges[0][0] * 100 // total) if ranges and total else 0)
+        elif b.get("other"):
+            own("data.blocks", "Image", "fail", None, "the thorough check found a problem: {first}",
+                first=b["other"][0])
+        else:
+            own("data.blocks", "Image", "pass", None,
+                "every image block checked ({total}), all match their checksums", total=int(b.get("total") or 0))
     c = info.get("complete") or {}
     img = bool(info.get("image"))
     if c.get("checkable"):

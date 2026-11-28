@@ -220,6 +220,32 @@ def ps4_verify(pkg: Path, *, full: bool = False) -> dict:
     return json.loads(r.stdout)
 
 
+def verify_blocks(pkg: Path, *, on_progress=None, should_stop=None) -> dict | None:
+    """every 64 KiB block of a PS5 package's image against its checksum; reads the whole package.
+    {'verified', 'bad', 'total', 'ranges': [[first, last], ...], 'other': [...]}; None when
+    should_stop() turned true and the run was cut short"""
+    procs, lines, stopped = [], [], []
+
+    def line(text):
+        m = re.match(r"\[blocks\] (\d+)%", text)
+        if m:
+            if on_progress is not None:
+                on_progress(int(m.group(1)))
+        else:
+            lines.append(text)
+        if should_stop is not None and procs and not stopped and should_stop():
+            stopped.append(True)
+            procs[0].kill()
+    rc = _run([str(tool_path()), "verify-blocks", str(pkg)], on_line=line, on_start=procs.append)
+    if stopped:
+        return None
+    text = "\n".join(lines)
+    try:
+        return json.loads(text[text.index("{"):])
+    except ValueError:
+        raise RuntimeError(lines[-1] if lines else f"verify-blocks failed (rc={rc})") from None
+
+
 def extract_members(pkg: Path, out_dir: Path, members_file: Path,
                     *, passcode: str = "0" * 32, on_line=None) -> int:
     """one inner path per line, a folder means its whole subtree; decoded block-wise"""

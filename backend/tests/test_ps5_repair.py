@@ -127,6 +127,26 @@ class ParamJson(unittest.TestCase):
         self.assertEqual(r.verdict({**game, "results": [wrap, ok]})["state"], "rebuild")
         self.assertEqual(r.verdict({**game, "results": [wrap, bad]})["state"], "problem")
 
+    def test_damaged_blocks_are_never_rebuilt(self):
+        game = {"ident": {"content_type": 32}}
+        wrap = {"Check": "cnt.wrap", "Level": "fail", "Message": "does not verify with the fPKG key"}
+        damaged = {"verified": 2611395, "bad": 684740, "total": 3296135,
+                   "ranges": [[1101244, 1154320], [1217477, 1529157], [2202490, 2522471]], "other": []}
+        v = r.verdict({**game, "results": [wrap], "blocks": damaged})
+        self.assertEqual(v["state"], "problem")
+        row = next(x for x in v["rows"] if x["check"] == "data.blocks")
+        self.assertEqual((row["level"], row["fix"], row["args"]["pct"], row["args"]["n"]), ("fail", None, 33, 3))
+        self.assertIn("44.9 GB", row["text"])
+        one = {**damaged, "bad": 1, "ranges": [[3, 3]], "total": 12}
+        row = next(x for x in r.findings({**game, "blocks": one}) if x["check"] == "data.blocks")
+        self.assertIn("in one range", row["text"])
+        clean = {"verified": 12, "bad": 0, "total": 12, "ranges": [], "other": []}
+        self.assertEqual(r.verdict({**game, "results": [wrap], "blocks": clean})["state"], "rebuild")
+        for b, level in (({"stopped": True}, "info"), ({"error": "gone"}, "warn"), (clean, "pass")):
+            row = next(x for x in r.findings({**game, "blocks": b}) if x["check"] == "data.blocks")
+            self.assertEqual(row["level"], level)
+        self.assertFalse(any(x["check"] == "data.blocks" for x in r.findings(game)))
+
 
 def _ucp(entries, good=True) -> bytes:
     import hashlib

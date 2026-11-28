@@ -26,6 +26,12 @@ QUEUE
     A package whose signature fails while every digest matches was signed
     by another tool: Rebuild signs it anew. If an entry differs from its
     digest, the content was changed and the check offers no rebuild.
+  - Library check, "Thorough" now covers PS5 packages too: it reads the
+    whole package and checks every 64 KiB block of the game data against
+    its checksum, also when the signature is foreign. Damaged blocks are
+    named with their size and where they start; the check offers no
+    rebuild for them, the file has to be fetched again. The status line
+    shows how far the read got, and Stop ends it at once.
 
 ────────────────────────────────────────────────────────────────────────
   v2.7.2

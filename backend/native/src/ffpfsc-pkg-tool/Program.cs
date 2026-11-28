@@ -48,6 +48,7 @@ internal static partial class Program
                 "extract-outer" => CmdExtract(args, inner: false),
                 "build" => CmdBuild(args),
                 "validate" => CmdValidate(args),
+                "verify-blocks" => BlockCheck.Cmd(args),
                 "ampr-index" => CmdAmprIndex(args),
                 "completeness" => CmdCompleteness(args),
                 "path-hash" => CmdPathHash(args),
@@ -76,6 +77,7 @@ internal static partial class Program
         Console.WriteLine("  inspect       <pkg>                              [--json]");
         Console.WriteLine("  list-inner    <pkg> [--passcode P]");
         Console.WriteLine("  path-hash     <path>...   (the hash playgo-hash-table.dat holds for a path)");
+        Console.WriteLine("  verify-blocks <pkg> [--passcode P]   (every image block against its checksum; reads the whole package)");
         Console.WriteLine("  ampr-index    <folder>          (re)write <folder>/ampr_emu.index (AMPRIDX3) over its files");
         Console.WriteLine("      One JSON object on stdout: the /app0 tree (files with logical sizes, every");
         Console.WriteLine("      directory, CNT-lifted sce_sys metadata tagged \"source\":\"cnt\") — read via");

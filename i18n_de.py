@@ -1090,7 +1090,17 @@ GERMAN: dict[str, str] = {
     'PS4: {text}': 'PS4: {text}',
     'LIH package (backport or patch), not checked': 'LIH-Paket (Backport oder Patch), nicht geprüft',
     'LIH package (a backport or patch wrapper): not a regular PS5 package, not checked; install it as its release says': 'LIH-Paket (Hülle für Backport oder Patch): kein normales PS5-Paket, nicht geprüft; installiere es so, wie die Veröffentlichung es angibt',
-    'Thorough: read all game data of PS4 packages (slow)': 'Gründlich: alle Spieldaten von PS4-Paketen lesen (langsam)',
+    'Thorough: read all game data (slow)': 'Gründlich: alle Spieldaten lesen (langsam)',
+    'Reading all game data of {name}: {pct} %': 'Lese alle Spieldaten von {name}: {pct} %',
+    'Stopping…': 'Stoppt…',
+    'the thorough check did not run: {error}': 'die gründliche Prüfung lief nicht: {error}',
+    'thorough check stopped before the end': 'gründliche Prüfung vor dem Ende gestoppt',
+    '{bad} of {total} image blocks are damaged ({size} in {n} ranges, the first at {pct} % of the image): the file is broken, get it again; a rebuild would keep the damage':
+        '{bad} von {total} Blöcken des Abbilds sind beschädigt ({size} in {n} Bereichen, der erste bei {pct} % des Abbilds): die Datei ist kaputt, besorge sie neu; ein Neubau würde den Schaden übernehmen',
+    '{bad} of {total} image blocks are damaged ({size} in one range, at {pct} % of the image): the file is broken, get it again; a rebuild would keep the damage':
+        '{bad} von {total} Blöcken des Abbilds sind beschädigt ({size} in einem Bereich, bei {pct} % des Abbilds): die Datei ist kaputt, besorge sie neu; ein Neubau würde den Schaden übernehmen',
+    'the thorough check found a problem: {first}': 'die gründliche Prüfung hat ein Problem gefunden: {first}',
+    'every image block checked ({total}), all match their checksums': 'alle Blöcke des Abbilds geprüft ({total}), alle passen zu ihren Prüfsummen',
     'PS4 package damaged: {checks} do not match': 'PS4-Paket beschädigt: {checks} stimmen nicht',
     'PS4 package: every byte of the game data checked, all checksums match': 'PS4-Paket: alle Spieldaten Byte für Byte geprüft, alle Prüfsummen stimmen',
     'PS4 package: structure checksums match; the game data itself is read only in a thorough check': 'PS4-Paket: Prüfsummen der Struktur stimmen; die Spieldaten selbst liest nur die gründliche Prüfung',

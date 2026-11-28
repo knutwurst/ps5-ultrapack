@@ -213,6 +213,30 @@ def test_chain1_folder_pkg_folder(r: Runner):
     r.check("chain1.validate.changed-entry", at > 0 and re.search(r"\[FAIL\]\s+cnt\.digests", blog) is not None,
             "a changed entry fails cnt.digests", (blog if at > 0 else "no param.json in the package")[-400:])
 
+    # thorough check: every image block against imagedigs.dat, a foreign header signature or not
+    def blocks(path):
+        rc_, out = r.run_tool(["verify-blocks", str(path)])
+        try:
+            return rc_, json.loads(out[out.index("{"):]), out
+        except ValueError:
+            return rc_, {}, out
+    rc, doc, blog = blocks(pkg)
+    r.check("chain1.blocks.clean", rc == 0 and doc.get("bad") == 0 and doc.get("verified", 0) > 0,
+            f"{doc.get('verified')} blocks match", blog[-400:])
+    # one changed byte inside eboot.bin's data: exactly that block fails, the header stays valid
+    probe = (hbt / "eboot.bin").read_bytes()[:64]
+    buf = bytearray(pkg.read_bytes())
+    at = buf.find(probe)
+    doc = {}
+    if at > 0:
+        buf[at + 10] ^= 0xFF
+        bent.write_bytes(bytes(buf))
+        rc, doc, blog = blocks(bent)
+        bent.unlink()
+    r.check("chain1.blocks.damaged", at > 0 and doc.get("bad") == 1 and len(doc.get("ranges") or []) == 1,
+            f"one damaged block found, range {doc.get('ranges')}",
+            (f"{doc} " + blog if at > 0 else "eboot.bin not found in the package")[-400:])
+
     rc, log = r.run_cli(["placeholder", str(out_ext), "--fpkg-extract", str(pkg)])
     r.check("chain1.extract.rc", rc == 0, f"exit {rc}", log[-400:])
     got = {p.relative_to(out_ext).as_posix(): sha(p) for p in out_ext.rglob("*") if p.is_file()}
