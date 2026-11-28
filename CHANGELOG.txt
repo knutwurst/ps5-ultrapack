@@ -18,6 +18,10 @@ QUEUE
     longer grew past the screen with a long queue.
   - Unpacking a .ffpfsc or .exfat image shows its speed on the job card;
     it showed "-" before. German: "Tempo" reads "Geschwindigkeit".
+  - Library check no longer reports files as missing that the original
+    package's file list names under sce_sys/ and a package keeps as its own
+    entries (param.json, trophy and network data). Such packages showed
+    "8 of 186 files missing" although nothing was missing.
 
 ────────────────────────────────────────────────────────────────────────
   v2.7.2

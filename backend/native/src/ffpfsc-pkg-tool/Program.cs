@@ -50,6 +50,7 @@ internal static partial class Program
                 "validate" => CmdValidate(args),
                 "ampr-index" => CmdAmprIndex(args),
                 "completeness" => CmdCompleteness(args),
+                "path-hash" => CmdPathHash(args),
                 "ps4-list" => CmdPs4List(args),
                 "ps4-extract" => CmdPs4Extract(args),
                 "ps4-keystone" => CmdPs4Keystone(args),

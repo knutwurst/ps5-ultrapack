@@ -60,14 +60,25 @@ internal static partial class Program
             if (!listed.Contains(h)) extra.Add((rel.TrimStart('/'), size));
         }
         var added = ProsperoPs5FlatPathTable.HashPath(AddedByBuilder);
+        // a retail list names the sce_sys files too; here they are package entries, never image files
+        var entries = EntryNames.NameToId.Keys.Append("param.json")
+            .Select(n => ProsperoPs5FlatPathTable.HashPath("/sce_sys/" + n)).ToHashSet();
         doc.checkable = true;
         doc.listed = (int)count;
-        doc.missing = listed.Count(h => !present.Contains(h) && h != added);
+        doc.missing = listed.Count(h => !present.Contains(h) && h != added && !entries.Contains(h));
         doc.extra_count = extra.Count;
         doc.extra_bytes = extra.Sum(e => e.Size);
         doc.leftover_bytes = extra.Where(e => e.Rel.StartsWith("decrypted/", StringComparison.OrdinalIgnoreCase)).Sum(e => e.Size);
         doc.extra = extra.OrderBy(e => e.Rel, StringComparer.Ordinal).Take(50).Select(e => e.Rel).ToList();
         return doc;
+    }
+
+    // path-hash <path>...: the hash playgo-hash-table.dat holds for each path
+    static int CmdPathHash(string[] args)
+    {
+        for (int i = 1; i < args.Length; i++)
+            Console.WriteLine($"{ProsperoPs5FlatPathTable.HashPath(args[i]):x16} {args[i]}");
+        return 0;
     }
 
     // completeness <folder|.ffpfs|.ffpfsc|.pkg> [--passcode X]: JSON on stdout

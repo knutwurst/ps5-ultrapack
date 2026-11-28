@@ -537,6 +537,19 @@ def test_completeness_against_the_original_list(r: Runner):
         except ValueError:
             return {"rc": rc, "out": outp[-300:]}
     whole = cpl(dump)
+    # a retail list also names sce_sys files the package keeps as entries: not missing
+    ht = dump / "sce_sys" / "playgo-hash-table.dat"
+    orig_ht = ht.read_bytes()
+    _, hout = r.run_tool(["path-hash", "/sce_sys/nptitle.dat", "/sce_sys/param.json", "/data/gone.bin"])
+    extra_h = [int(l.split()[0], 16) for l in hout.splitlines() if re.match(r"^[0-9a-f]{16} /", l)]
+    n = struct.unpack_from("<I", orig_ht, 36)[0] + len(extra_h)
+    grown = bytearray(orig_ht) + b"".join(struct.pack("<Q", h) for h in extra_h)
+    struct.pack_into("<I", grown, 12, n * 8); struct.pack_into("<I", grown, 36, n)
+    ht.write_bytes(bytes(grown))
+    retail = cpl(dump)
+    ht.write_bytes(orig_ht)
+    r.check("complete.entries-not-missing", len(extra_h) == 3 and retail.get("missing") == 1,
+            "sce_sys entries in the list are not counted, a real gap is", str(retail))
     (dump / "data" / "b.bin").unlink()
     (dump / "decrypted" / "sce_module").mkdir(parents=True)
     (dump / "decrypted" / "sce_module" / "libA.prx").write_bytes(b"x" * 1000)
