@@ -3214,7 +3214,7 @@ try:
         shutil.rmtree(_kd.parent, ignore_errors=True)
         for _f in (_kb0, _ku0):
             _f.unlink(missing_ok=True)
-    # Library check: a folder scan reads every package; broken ones become jobs that replace them once checked
+    # Verify PKGs: a folder scan reads every package; broken ones become jobs that replace them once checked
     _lp = next((S / "c1_pkg").glob("*.pkg"), None)
     if _lp is not None:
         _ld = S / "lib_check" / "Game [PPSA99099]"; shutil.rmtree(_ld.parent, ignore_errors=True); _ld.mkdir(parents=True)

@@ -16,17 +16,20 @@ QUEUE
   - Jobs skipped on purpose from the space dialog collect in a window of
     fixed size: one line per drive, every job in a list that scrolls. It no
     longer grew past the screen with a long queue.
+  - "Library check" is now "Verify PKGs" (German "PKGs prüfen") in the
+    sidebar and the menu: it checks PS4 and PS5 packages, the old name did
+    not say so.
   - Unpacking a .ffpfsc or .exfat image shows its speed on the job card;
     it showed "-" before. German: "Tempo" reads "Geschwindigkeit".
-  - Library check no longer reports files as missing that the original
+  - Verify PKGs no longer reports files as missing that the original
     package's file list names under sce_sys/ and a package keeps as its own
     entries (param.json, trophy and network data). Such packages showed
     "8 of 186 files missing" although nothing was missing.
-  - Library check compares a package's header digests with its entries.
+  - Verify PKGs compares a package's header digests with its entries.
     A package whose signature fails while every digest matches was signed
     by another tool: Rebuild signs it anew. If an entry differs from its
     digest, the content was changed and the check offers no rebuild.
-  - Library check, "Thorough" now covers PS5 packages too: it reads the
+  - Verify PKGs, "Thorough" now covers PS5 packages too: it reads the
     whole package and checks every 64 KiB block of the game data against
     its checksum, also when the signature is foreign. Damaged blocks are
     named with their size and where they start; the check offers no

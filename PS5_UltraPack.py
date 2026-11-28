@@ -8206,8 +8206,8 @@ class LibraryCheckView:
         v = self.frame = kit.frame(parent)
         v.grid_columnconfigure(0, weight=1)
         v.grid_rowconfigure(4, weight=1)
-        head, _btns = app._column_header(v, "Library check", subtitle="Checks every PS5 package in a folder and "
-                                         "rebuilds the broken ones. A rebuilt package replaces the old one only "
+        head, _btns = app._column_header(v, "Verify PKGs", subtitle="Checks every PS4 and PS5 package in a folder and "
+                                         "rebuilds the broken PS5 ones. A rebuilt package replaces the old one only "
                                          "after it passed every check.")
         head.grid(row=0, column=0, sticky="ew", padx=(18, 14), pady=(18, 12))
         kit.rule(v).grid(row=1, column=0, sticky="ew")
@@ -8268,7 +8268,7 @@ class LibraryCheckView:
         self._refresh_buttons()
 
     def _pick(self):
-        d = filedialog.askdirectory(title="Library check - the folder with your packages", parent=self.app.root,
+        d = filedialog.askdirectory(title="Verify PKGs - the folder with your packages", parent=self.app.root,
                                     initialdir=self.root_var.get() or str(self.app.output_var.get() or Path.home()))
         if d:
             self.root_var.set(d)
@@ -8356,7 +8356,7 @@ class LibraryCheckView:
                 elif kind == "done":
                     done = True
                     if val:
-                        self.app.log("ERROR", tr("Library check: {e}", e=val))
+                        self.app.log("ERROR", tr("Verify PKGs: {e}", e=val))
         except queue.Empty:
             pass
         self.status_var.set(self._status_text(done))
@@ -8379,7 +8379,7 @@ class LibraryCheckView:
                                  pct=self._deep_now[1])
             return text
         if not n:
-            return tr("No PS5 packages found in this folder.")
+            return tr("No PS4 or PS5 packages found in this folder.")
         text = plural(n, "1 package checked: {ok} fine, {bad} to rebuild, {other} with problems a rebuild cannot fix.",
                       "{n} packages checked: {ok} fine, {bad} to rebuild, {other} with problems a rebuild cannot fix.",
                       ok=n - bad - other, bad=bad, other=other)
@@ -8478,8 +8478,8 @@ class LibraryCheckView:
             it.added_file = True
             return it
         app._add_jobs_async([Path(r["path"]) for r in broken], make)
-        app.log("INFO", plural(len(broken), "Library check: 1 package queued for a rebuild.",
-                               "Library check: {n} packages queued for a rebuild."))
+        app.log("INFO", plural(len(broken), "Verify PKGs: 1 package queued for a rebuild.",
+                               "Verify PKGs: {n} packages queued for a rebuild."))
         app._show_view("queue")
 
 
@@ -9218,7 +9218,7 @@ class App:
                                     "Keystone, version and updates of a PS4 game package")
         self._nav["ps5repair"] = nav(side, "PS5 PKG Tools", "package", lambda: self._show_view("ps5repair"),
                                      "Check a PS5 package and build a fixed copy")
-        self._nav["library"] = nav(side, "Library check", "check-circle", lambda: self._show_view("library"),
+        self._nav["library"] = nav(side, "Verify PKGs", "check-circle", lambda: self._show_view("library"),
                                    "Check every PS5 package in a folder and rebuild the broken ones")
         nav(side, "Clean temp", "broom", self.clear_temp_files, "Delete leftovers in the temp folder")
         bottom = kit.frame(side, bg="sidebar")
@@ -10130,7 +10130,7 @@ class App:
         fm.add_command(label="Organize…", command=lambda: self._show_view("organize"))
         fm.add_command(label="PS4 PKG Tools…", command=lambda: self._show_view("keystone"))
         fm.add_command(label="PS5 PKG Tools…", command=lambda: self._show_view("ps5repair"))
-        fm.add_command(label="Library Check…", command=lambda: self._show_view("library"))
+        fm.add_command(label="Verify PKGs…", command=lambda: self._show_view("library"))
         fm.add_separator()
         fm.add_command(label="Start Queue", accelerator=ACCEL["start"], command=guard(self.start))
         fm.add_command(label="Pause After This Job", command=self.toggle_pause)
