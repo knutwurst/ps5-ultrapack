@@ -1378,7 +1378,7 @@ def _run_with_folder_progress(work, folder: Path, total: int, label: str, interv
             print(_progress_line(done, total, _time.monotonic() - started, label), flush=True)
     if "exc" in error:
         raise error["exc"]
-    if total:
+    if total and result.get("value") in (0, None):     # a failed run is no full bar
         width = 32
         text = (label() if callable(label) else label).replace(
             "{done}", f"{total / 1024 ** 3:.1f}").replace("{total}", f"{total / 1024 ** 3:.1f}")
@@ -2730,6 +2730,11 @@ def _chain_materialize(src: Path, scratch_root: Path, args) -> tuple[Path, Path 
             if content:
                 print(f"[INFO] The package holds {content / 1024 ** 3:.2f} GB of files. Unpacking writes "
                       f"them on {_drive_label(scratch)} and needs about that much there.", flush=True)
+                free = shutil.disk_usage(scratch).free
+                if free < content:
+                    raise RuntimeError(f"There is not enough space on {_drive_label(scratch)} to unpack "
+                                       f"{src.name}: it needs {content / 1024 ** 3:.1f} GB, "
+                                       f"{free / 1024 ** 3:.1f} GB are free. Nothing was written.")
             tool = {}
             rc = _run_with_folder_progress(
                 lambda: _fpkg.extract(src, scratch, passcode=args.fpkg_passcode,

@@ -442,6 +442,32 @@ class SilentStepProgress(unittest.TestCase):
             self.assertTrue(last.startswith("[" + "#" * 32 + "] 100% extract the .pkg on "), last)
             self.assertIn("(2.0 of 2.0 GB written)", last)
 
+    def test_a_failed_extract_shows_no_full_bar(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = cli._run_with_folder_progress(lambda: 1, Path(td), 2 * 1024 ** 3,
+                                                   lambda: cli._pkg_extract_label(Path(td)), interval=0.01)
+            self.assertEqual(rc, 1)
+            self.assertNotIn("100%", out.getvalue())
+
+    def test_a_pkg_unpack_checks_the_space_first(self):
+        import types
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); pkg = root / "t.pkg"; pkg.write_bytes(b"\0" * 100)
+            called = []
+            fake_fpkg = types.SimpleNamespace(extract=lambda *a, **k: called.append(1) or 0)
+            free = shutil.disk_usage(root).free
+            with mock.patch.object(cli, "_pkg_content_size", return_value=free + (1 << 30)), \
+                    mock.patch.dict(sys.modules, {"fpkg": fake_fpkg}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError) as ctx:
+                    cli._chain_materialize(pkg, root, types.SimpleNamespace(fpkg_passcode=None))
+            self.assertIn("not enough space", str(ctx.exception))
+            self.assertEqual(called, [])                          # the tool never ran
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["t.pkg"])   # no scratch left
+
     def test_a_copy_with_links_is_not_taken_in(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td) / "game"; (d / "sub").mkdir(parents=True)
