@@ -1700,8 +1700,10 @@ def _pkg_rebuilds_in_place(src: Path, args):
     paths = [str(e.get("path", "")) for e in listing.get("entries", []) if e.get("type") == "file"]
     if "sce_sys/param.json" not in paths:
         return None
-    # the tool checks its own count against this: files of the inner image only, not the CNT's sce_sys copies
-    args._image_files = sum(1 for e in listing.get("entries", []) if e.get("type") == "file" and e.get("source") == "pfs")
+    # the tool checks its own count against this: every file of the inner image, also one the CNT holds too
+    args._image_files = listing.get("pfs_file_count")
+    if args._image_files is None:
+        args._image_files = sum(1 for e in listing.get("entries", []) if e.get("type") == "file" and e.get("source") == "pfs")
     return any(p.lower().endswith("ampr_zstd.index") for p in paths)
 
 

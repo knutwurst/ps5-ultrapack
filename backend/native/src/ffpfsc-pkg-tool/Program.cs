@@ -21,7 +21,7 @@ namespace PkgTool;
 
 internal static partial class Program
 {
-    const string ToolVersion = "2.7.3";
+    const string ToolVersion = "2.7.4";
 
     static int Main(string[] args)
     {
@@ -427,6 +427,7 @@ internal static partial class Program
         public List<InnerEntry> entries { get; set; } = new();
         public int file_count { get; set; }
         public int dir_count { get; set; }
+        public int pfs_file_count { get; set; }        // files of the inner image, a sce_sys copy in the CNT too
         public List<string> errors { get; set; } = new();
     }
 
@@ -517,6 +518,7 @@ internal static partial class Program
                 entries = tree.Values.ToList(),
                 file_count = files,
                 dir_count = dirs,
+                pfs_file_count = img.Pfs.GetAllFiles().Count(),
                 errors = errors,
             };
             Console.WriteLine(JsonSerializer.Serialize(doc, PkgToolJsonContext.Default.ListInnerDoc));

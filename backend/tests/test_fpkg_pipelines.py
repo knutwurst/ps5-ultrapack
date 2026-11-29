@@ -747,6 +747,39 @@ def _junk_in(names):
     return [n for n in names if any(_uc.is_fs_junk_name(part) for part in n.split("/"))]
 
 
+def test_pkg_route_counts_image_files(r: Runner):
+    # a retail package keeps some sce_sys files in the image and the CNT; list-inner shows such a file once,
+    # as "cnt", so counting "pfs" entries came up short and every rebuild fell back to the slow unpack
+    src = fetch_hbt(r.work / "hbt")
+    out = r.work / "count_out"; shutil.rmtree(out, ignore_errors=True); out.mkdir()
+    rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                          "--title-id", "PPSA99099", "--mode", "none", "--kraken-backend", "builtin"])
+    pkg = next(out.glob("*.pkg"), None)
+    if not r.check("count.build", rc == 0 and pkg is not None, "built", f"rc={rc}; {log[-300:]}"):
+        return
+    rc, listing = r.run_tool(["list-inner", str(pkg)])
+    doc = json.loads(listing) if rc == 0 else {}
+    tagged = sum(1 for e in doc.get("entries", []) if e.get("type") == "file" and e.get("source") == "pfs")
+    r.check("count.tool-reports-image-files", doc.get("pfs_file_count") == tagged > 0,
+            f"pfs_file_count {doc.get('pfs_file_count')} = {tagged} image files", listing[-300:])
+    import cli as _cli
+    import fpkg as _fpkg
+    entries = [{"path": "eboot.bin", "type": "file", "source": "pfs"},
+               {"path": "sce_sys/param.json", "type": "file", "source": "cnt"},
+               {"path": "sce_sys/icon0.png", "type": "file", "source": "cnt"}]
+    fake = {"entries": entries, "pfs_file_count": 3, "errors": []}
+    args = type("A", (), {"fpkg_passcode": None, "backport_target": None})()
+    saved = (_fpkg.list_inner, _fpkg.is_ps4)
+    _fpkg.list_inner, _fpkg.is_ps4 = (lambda *a, **k: fake), (lambda *a, **k: False)
+    try:
+        _cli._pkg_rebuilds_in_place(pkg, args)
+    finally:
+        _fpkg.list_inner, _fpkg.is_ps4 = saved
+    r.check("count.overlap-counted", getattr(args, "_image_files", None) == 3,
+            "files in image and CNT count as image files", str(getattr(args, "_image_files", None)))
+    shutil.rmtree(out, ignore_errors=True)
+
+
 def test_rebuild_replaces_source_only_when_checked(r: Runner):
     # the library scan rebuilds a package in place: the new one takes the old one's name only after
     # validate passed; a failed check leaves the old package byte for byte as it was
@@ -2089,6 +2122,7 @@ def main():
         ("big folder: image to .pkg",       test_big_folder_image_to_pkg),
         ("title id mismatch warns",         test_title_id_mismatch_warns),
         ("sidecars never in the package",   test_sidecars_never_in_the_package),
+        ("pkg route counts image files", test_pkg_route_counts_image_files),
         ("rebuild replaces only when checked", test_rebuild_replaces_source_only_when_checked),
         ("pkg rebuild, packed small files", test_pkg_rebuild_with_packed_small_files),
         ("source never lost",               test_source_never_lost),

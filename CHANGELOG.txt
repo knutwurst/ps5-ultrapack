@@ -3,6 +3,18 @@
 ════════════════════════════════════════════════════════════════════════
 
 ────────────────────────────────────────────────────────────────────────
+  v2.7.4
+────────────────────────────────────────────────────────────────────────
+
+QUEUE
+
+  - A .pkg rebuild reads the old package in place also when the package
+    keeps some sce_sys files both in its image and as package entries, as
+    retail packages do. The file count missed those files, so the rebuild
+    always fell back to unpacking the whole game first: slower, and it
+    needed temp space for all of it. The result was correct either way.
+
+────────────────────────────────────────────────────────────────────────
   v2.7.3
 ────────────────────────────────────────────────────────────────────────
 
