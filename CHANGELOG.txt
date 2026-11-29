@@ -19,6 +19,11 @@ QUEUE
     much it needs and how much is free. Before, the unpack filled the drive
     and failed halfway, and its bar still jumped to 100%.
 
+  - The check summary after a .pkg build ("summary: 45 passed, 0 warned,
+    0 failed") showed as a red ERROR line because it contains the word
+    "failed". It now shows green with no warnings or failures, as a
+    warning with warnings, and red only when a check failed.
+
 ────────────────────────────────────────────────────────────────────────
   v2.7.3
 ────────────────────────────────────────────────────────────────────────

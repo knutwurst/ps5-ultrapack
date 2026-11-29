@@ -3789,14 +3789,7 @@ class CLIWorker(threading.Thread):
             self._set_stage("Extracting", 100 if "complete" in lower else max(5, self.stage_progress.get("Extracting", 0)), line)
         # never Verifying from plain text, 'verify is disabled' would fire it at the start
 
-        tag = "INFO"
-        # word boundaries, or MemoryError would tag a line as ERROR
-        if re.search(r'\bERROR\b|\bFAILED\b', upper):
-            tag = "ERROR"
-        elif re.search(r'\bWARN\b|\bWARNING\b', upper):
-            tag = "WARN"
-        elif "SUCCESS" in upper or "[OK]" in upper or "COMPLETE" in upper:
-            tag = "OK"
+        tag = log_tag(line)
 
         # errors and warnings are never throttled
         always_show = tag in ("ERROR", "WARN")

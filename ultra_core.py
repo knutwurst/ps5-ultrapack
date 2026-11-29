@@ -1913,6 +1913,25 @@ def is_problem_line(line: str) -> bool:
     return bool(_PROBLEM_TAG.match(line))
 
 
+_CHECK_SUMMARY = re.compile(r"\bsummary: \d+ passed, (\d+) warned, (\d+) failed", re.I)
+
+
+def log_tag(line: str) -> str:
+    """ERROR, WARN, OK or INFO for a backend log line; "0 failed" is no error"""
+    m = _CHECK_SUMMARY.search(line)
+    if m:
+        return "ERROR" if int(m.group(2)) else "WARN" if int(m.group(1)) else "OK"
+    upper = re.sub(r"\b0 FAILED\b", "", line.upper())
+    # word boundaries, or MemoryError would tag a line as ERROR
+    if re.search(r"\bERROR\b|\bFAILED\b", upper):
+        return "ERROR"
+    if re.search(r"\bWARN\b|\bWARNING\b", upper):
+        return "WARN"
+    if "SUCCESS" in upper or "[OK]" in upper or "COMPLETE" in upper:
+        return "OK"
+    return "INFO"
+
+
 def job_problems(lines) -> tuple[str, str]:
     """(why a job failed, what its package check warned about), from the backend's tagged lines"""
     fails, warns, errors = [], [], []
@@ -4853,6 +4872,7 @@ __all__ = [
     "FAILED_LOGS_DIR",
     "image_unpacks_first",
     "is_problem_line",
+    "log_tag",
     "get_backend_python_command",
     "backend_base_dir",
     "folder_size",

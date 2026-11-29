@@ -239,3 +239,21 @@ class FailedLogTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LogTagTest(unittest.TestCase):
+    def test_a_clean_check_summary_is_ok(self):
+        self.assertEqual(ultra_core.log_tag("summary: 45 passed, 0 warned, 0 failed"), "OK")
+
+    def test_a_summary_with_warnings_is_warn(self):
+        self.assertEqual(ultra_core.log_tag("summary: 43 passed, 2 warned, 0 failed"), "WARN")
+
+    def test_a_summary_with_failures_is_error(self):
+        self.assertEqual(ultra_core.log_tag("summary: 44 passed, 0 warned, 1 failed"), "ERROR")
+
+    def test_other_lines_keep_their_tags(self):
+        self.assertEqual(ultra_core.log_tag("[ERROR] fPKG extract failed (rc=1)"), "ERROR")
+        self.assertEqual(ultra_core.log_tag("[WARN] low space"), "WARN")
+        self.assertEqual(ultra_core.log_tag("[OK] fPKG complete"), "OK")
+        self.assertEqual(ultra_core.log_tag("MemoryError seen in a name"), "INFO")
+        self.assertEqual(ultra_core.log_tag("[INFO] 0 failed, 3 copied"), "INFO")
