@@ -64,7 +64,7 @@ QUEUE
     files fPKG tools change after packing (npbind.dat, param) are a note.
     "Thorough" also hashes all game data, which reads every byte: one
     flipped byte in a sample package was found only that way.
-  - Library check names LIH packages (0x7F "LIH", the wrapper scene
+  - Library check names LIH packages (0x7F "LIH", the wrapper third-party
     backports and patch packages come in) instead of calling them
     unreadable; they are not checked and never rebuilt.
   - An eboot.bin with the PS4-style SELF magic 0x1D3D154F, as backport

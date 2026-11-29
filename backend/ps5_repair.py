@@ -338,7 +338,7 @@ LIH_MAGIC = b"\x7fLIH"
 
 
 def is_lih(path) -> bool:
-    """an LIH package (0x7F 'LIH'): the wrapper scene backports and patch packages come in"""
+    """an LIH package (0x7F 'LIH'): the wrapper third-party backports and patch packages come in"""
     try:
         with open(path, "rb") as f:
             return f.read(4) == LIH_MAGIC
@@ -407,7 +407,7 @@ def examine(pkg, scratch=None, neighbours: bool = False, full: bool = False, on_
     out = {"ident": {}, "results": [], "param": None, "files": 0, "keystone": None, "keystone_fp": "",
            "sfo": False, "error": ""}
     if is_lih(pkg):
-        # a scene backport or patch wrapper: not a regular package, nothing here can read or rebuild it
+        # a third-party backport or patch wrapper: not a regular package, nothing here can read or rebuild it
         out["lih"] = True
         return out
     try:
