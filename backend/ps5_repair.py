@@ -135,6 +135,14 @@ def _group(check: str) -> str:
     return "Package"
 
 
+# the kernel block builds before 2.7.6 added to every game without one (one other game's values)
+ADDED_KERNEL = {"cpuPageTableSize": 67108864, "flexibleMemorySize": 272629760, "gpuPageTableSize": 67108864}
+
+
+def is_added_kernel(kernel) -> bool:
+    return isinstance(kernel, dict) and kernel == ADDED_KERNEL
+
+
 def fix_for(check: str, level: str, message: str) -> str | None:
     if level == "pass":
         return None
@@ -539,6 +547,10 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
         # own rows keep their English template so the UI can translate them
         rows.append({"check": check, "group": group, "level": level, "fix": fix,
                      "tmpl": tmpl, "args": args, "text": tmpl.format(**args)})
+    if is_added_kernel(param.get("kernel")):
+        own("param.kernel", "param.json", "fail", FIX_REBUILD,
+            "memory settings (kernel) that an older UltraPack copied in from another game; "
+            "the game has none of its own, a rebuild takes them out")
     need = fw_text(param.get("requiredSystemSoftwareVersion"))
     need = "" if need == "0.00" else need          # no requirement
     have = fw_tuple(console_fw) if console_fw else None

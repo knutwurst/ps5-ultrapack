@@ -29,6 +29,13 @@ JOB DIALOG
 
 PACKAGE TOOL
 
+  - A build or rebuild takes out the kernel block that versions before
+    2.7.6 added to every game without one (cpuPageTableSize and
+    gpuPageTableSize 64 MiB, flexibleMemorySize 260 MiB, values from one
+    other game). Only a block with exactly these three values goes; a
+    game's own block stays. Verify PKGs reports such packages with the
+    rebuild as their fix.
+
   - A source that already holds LZ4 or zstd asset packs keeps its own
     ampr_emu.index in the .pkg. Before, the index was rebuilt from the
     folder for LZ4 packs, and the packed game files, which are no loose

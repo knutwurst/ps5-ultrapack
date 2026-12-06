@@ -37,7 +37,7 @@ class HistoryKeepTest(unittest.TestCase):
         e = m.history_entry(types.SimpleNamespace(name="Game", title_id="PPSA00000", size=100,
                                                   path=Path("/src/Game.pkg"), operation="chain", chain_to="pkg"),
                             "/out/Game.pkg", 90, 12.5, app_version="9.9.9")
-        self.assertEqual(e["source"], "/src/Game.pkg")
+        self.assertEqual(e["source"], str(Path("/src/Game.pkg")))      # the platform's own separators
         self.assertEqual((e["operation"], e["chain_to"]), ("chain", "pkg"))
         self.assertEqual(e["app_version"], "9.9.9")
         self.assertEqual((e["original"], e["final"], e["saved"]), (100, 90, 10))

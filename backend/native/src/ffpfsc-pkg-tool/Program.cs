@@ -1939,9 +1939,8 @@ internal static partial class Program
                     Console.Error.WriteLine($"  [self-hdr] set retail bit (byte 0x0B: 0x10) on {selfPatched} eboot.bin/*.prx; left {selfLeft} untouched");
 
                     string? drmTo = sourceIsDemo || (sourceIsUpgradable && upgradableDrm == "standard") ? "standard" : null;
-                    // no kernel block is added: without one the console uses its defaults, and fixed values from
-                    // another title broke a game's graphics; a source's own block is kept as it is
-                    RewriteStagedParamJson(srcSceSys, stagedSceSys, hdrFlag, addKernel: false, tag: "retail", drmTo: drmTo);
+                    // no kernel block is added: without one the console uses its defaults; a source's own block stays
+                    RewriteStagedParamJson(srcSceSys, stagedSceSys, hdrFlag, tag: "retail", drmTo: drmTo);
                     if (sourceIsDemo)
                         Console.Error.WriteLine("  [retail] applicationDrmType demo -> standard (the library licenses standard only)");
                     if (sourceIsUpgradable)
@@ -1951,7 +1950,7 @@ internal static partial class Program
                 }
 
                 if (!doRetailNormalize && hdrFlag != "auto")
-                    RewriteStagedParamJson(srcSceSys, Path.Combine(autoStage!, "sce_sys"), hdrFlag, addKernel: false, tag: "param");
+                    RewriteStagedParamJson(srcSceSys, Path.Combine(autoStage!, "sce_sys"), hdrFlag, tag: "param");
 
                 // icon0/pic0/pic1 must be 8-bit RGB, pic2 8-bit RGBA (see PresentationMedia.cs)
                 PresentationMedia.Normalize(Path.Combine(autoStage, "sce_sys"), m => Console.Error.WriteLine(m));
@@ -2191,8 +2190,18 @@ internal static partial class Program
         return 0;
     }
 
-    // HDR bit 29 per --hdr-flag (auto keeps the source's); addKernel adds a kernel block when missing (unused)
-    static void RewriteStagedParamJson(string srcSceSys, string stagedSceSys, string hdrFlag, bool addKernel, string tag, string? drmTo = null)
+    // HDR bit 29 per --hdr-flag (auto keeps the source's); drops the kernel block older builds added
+    // the kernel block builds before 2.7.6 added to every game without one, with one other game's values
+    static bool IsAddedKernel(JsonElement k)
+    {
+        if (k.ValueKind != JsonValueKind.Object) return false;
+        var props = k.EnumerateObject().ToList();
+        long V(string n) => props.FirstOrDefault(p => p.Name == n).Value is var v && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : -1;
+        return props.Count == 3 && V("cpuPageTableSize") == 67108864 && V("flexibleMemorySize") == 272629760
+               && V("gpuPageTableSize") == 67108864;
+    }
+
+    static void RewriteStagedParamJson(string srcSceSys, string stagedSceSys, string hdrFlag, string tag, string? drmTo = null)
     {
         var srcParam = Path.Combine(srcSceSys, "param.json");
         var stagedParam = Path.Combine(stagedSceSys, "param.json");
@@ -2221,29 +2230,20 @@ internal static partial class Program
             _     => srcHdr ? "source declares HDR support (attribute bit 29) — kept" : "source does not declare HDR support (attribute bit 29) — kept as is; pass --hdr-flag on to force HDR output",
         };
         Console.Error.WriteLine($"  [{tag}] {hdrNote}");
-        bool hasKernel = pdoc.RootElement.TryGetProperty("kernel", out _);
-        bool wantKernel = addKernel && !hasKernel;
+        // a game without its own kernel block runs on the console's defaults: the one older builds added goes again
+        bool dropKernel = pdoc.RootElement.TryGetProperty("kernel", out var kern) && IsAddedKernel(kern);
         bool addAttr = !hasAttribute && newAttr != currentAttr;
         if (drmTo != null && pdoc.RootElement.TryGetProperty("applicationDrmType", out var curDrm) && curDrm.GetString() == drmTo) drmTo = null;
-        if (newAttr == currentAttr && !wantKernel && drmTo == null) return;
+        if (newAttr == currentAttr && !dropKernel && drmTo == null) return;
 
         var buf = new MemoryStream();
         using (var w = new Utf8JsonWriter(buf, new JsonWriterOptions { Indented = true }))
         {
-            void WriteKernel()
-            {
-                w.WriteStartObject("kernel");
-                w.WriteNumber("cpuPageTableSize", 67108864);       // 64 MiB
-                w.WriteNumber("flexibleMemorySize", 272629760);    // ~260 MiB (retail reference value)
-                w.WriteNumber("gpuPageTableSize", 67108864);       // 64 MiB
-                w.WriteEndObject();
-            }
             w.WriteStartObject();
-            bool kernelWritten = false, attrWritten = false;
+            bool attrWritten = false;
             foreach (var prop in pdoc.RootElement.EnumerateObject())
             {
-                // keep source order; Sony puts kernel just before localizedParameters
-                if (wantKernel && !kernelWritten && prop.Name == "localizedParameters") { WriteKernel(); kernelWritten = true; }
+                if (dropKernel && prop.Name == "kernel") continue;
                 if (prop.Name == "attribute") { w.WriteNumber("attribute", newAttr); attrWritten = true; }
                 else if (drmTo != null && prop.Name == "applicationDrmType") w.WriteString("applicationDrmType", drmTo);
                 else prop.WriteTo(w);
@@ -2251,13 +2251,12 @@ internal static partial class Program
                 if (addAttr && !attrWritten && prop.Name == "applicationDrmType") { w.WriteNumber("attribute", newAttr); attrWritten = true; }
             }
             if (addAttr && !attrWritten) w.WriteNumber("attribute", newAttr);
-            if (wantKernel && !kernelWritten) WriteKernel();
             w.WriteEndObject();
         }
         if (File.Exists(stagedParam) || IsSymlink(stagedParam)) File.Delete(stagedParam);
         Directory.CreateDirectory(stagedSceSys);
         File.WriteAllBytes(stagedParam, buf.ToArray());
-        var kernelNote = wantKernel ? "; added kernel{cpuPageTable=64Mi, flex=260Mi, gpuPageTable=64Mi}" : "";
+        var kernelNote = dropKernel ? "; removed the kernel block an older UltraPack added (the console's defaults apply)" : "";
         var attrNote = newAttr != currentAttr ? $"param.json attribute 0x{currentAttr:X8} -> 0x{newAttr:X8}" : $"param.json attribute 0x{currentAttr:X8} unchanged";
         Console.Error.WriteLine($"  [{tag}] {attrNote}{kernelNote}");
     }

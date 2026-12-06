@@ -968,7 +968,9 @@ def test_constant_blocks_read_back(r: Runner):
 def test_retail_keeps_kernel_as_the_source_has_it(r: Runner):
     # a param.json without a kernel block runs with the console's defaults; the retail fixes used to add
     # fixed values from another title (260 MiB flexible memory, 64 MiB page tables), which broke a game
-    for label, kernel in (("none", None), ("own", {"flexibleMemorySize": 123 << 20})):
+    added = {"cpuPageTableSize": 64 << 20, "flexibleMemorySize": 260 << 20, "gpuPageTableSize": 64 << 20}
+    for label, kernel, want in (("none", None, None), ("own", {"flexibleMemorySize": 123 << 20}, {"flexibleMemorySize": 123 << 20}),
+                                ("added", added, None)):     # the block older builds added comes out again
         src = r.work / f"kern_{label}"; shutil.rmtree(src, ignore_errors=True)
         shutil.copytree(fetch_hbt(r.work / "hbt"), src)
         pj = src / "sce_sys" / "param.json"
@@ -990,10 +992,54 @@ def test_retail_keeps_kernel_as_the_source_has_it(r: Runner):
         mf = r.work / f"kern_{label}.txt"; mf.write_text("sce_sys/param.json\n", encoding="utf-8")
         r.run_tool(["extract-inner", str(pkg), str(x), "--members", str(mf)])
         got = json.loads((x / "sce_sys" / "param.json").read_text(encoding="utf-8"))
-        r.check(f"kernel.{label}.as-source", got.get("kernel") == kernel and "added kernel" not in log,
-                f"kernel {'absent' if kernel is None else 'kept'} as in the source", f"got {got.get('kernel')}")
+        r.check(f"kernel.{label}.as-source", got.get("kernel") == want and "added kernel" not in log,
+                f"kernel {'absent' if want is None else 'kept'}", f"got {got.get('kernel')}")
         for d in (src, out, x):
             shutil.rmtree(d, ignore_errors=True)
+
+
+def test_rebuild_drops_the_added_kernel(r: Runner):
+    # a package an older UltraPack built still carries the kernel block it added: a rebuild takes it out,
+    # Verify PKGs flags it and offers that rebuild
+    src = r.work / "kern_pkg_src"; shutil.rmtree(src, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+    pj = src / "sce_sys" / "param.json"
+    doc = json.loads(pj.read_text(encoding="utf-8"))
+    doc["applicationDrmType"] = "standard"
+    doc["kernel"] = {"cpuPageTableSize": 64 << 20, "flexibleMemorySize": 260 << 20, "gpuPageTableSize": 64 << 20}
+    pj.write_text(json.dumps(doc), encoding="utf-8")
+    a, b = r.work / "kern_pkg_a", r.work / "kern_pkg_b"
+    for d in (a, b):
+        shutil.rmtree(d, ignore_errors=True); d.mkdir()
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099"]
+    # an old package: built without the retail fixes, so the block stays in, as older versions left it
+    rc, log = r.run_tool(["build", str(src), str(a), *ids, "--mode", "kraken", "--kraken-backend", "builtin",
+                          "--no-retail-normalize"])
+    old = next(a.glob("*.pkg"), None)
+    if not r.check("kernel.rebuild.old-package", rc == 0 and old is not None, "built", log[-300:]):
+        return
+    sys.path.insert(0, str(BACKEND))
+    import ps5_repair as _pr
+    v = _pr.verdict(_pr.examine(old))
+    r.check("kernel.rebuild.flagged", any(x["check"] == "param.kernel" and x["fix"] == _pr.FIX_REBUILD for x in v["rows"]),
+            "Verify PKGs offers the rebuild", str([x["check"] for x in v["rows"] if x["level"] == "fail"]))
+    rc, log = r.run_cli([str(old), str(b), "--to", "pkg", "--rebuild", "--copy-mode", "keep",
+                         "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin"])
+    new = next(b.rglob("*.pkg"), None)
+    got = {}
+    if new:
+        x = r.work / "kern_pkg_x"; shutil.rmtree(x, ignore_errors=True)
+        mf = r.work / "kern_pkg.txt"; mf.write_text("sce_sys/param.json\n", encoding="utf-8")
+        r.run_tool(["extract-inner", str(new), str(x), "--members", str(mf)])
+        got = json.loads((x / "sce_sys" / "param.json").read_text(encoding="utf-8"))
+        shutil.rmtree(x, ignore_errors=True)
+    r.check("kernel.rebuild.removed", rc == 0 and new is not None and "kernel" not in got
+            and "removed the kernel block" in log, "the rebuild took the added block out", f"rc={rc} kernel={got.get('kernel')}")
+    if new:
+        v2 = _pr.verdict(_pr.examine(new))
+        r.check("kernel.rebuild.clean", not any(x["check"] == "param.kernel" for x in v2["rows"]), "no finding after it", "")
+    for d in (src, a, b):
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def test_source_never_lost(r: Runner):
@@ -2257,6 +2303,7 @@ def main():
         ("pkg rebuild, packed small files", test_pkg_rebuild_with_packed_small_files),
         ("constant blocks read back",       test_constant_blocks_read_back),
         ("retail keeps the source kernel",  test_retail_keeps_kernel_as_the_source_has_it),
+        ("rebuild drops the added kernel",  test_rebuild_drops_the_added_kernel),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),
         ("planted junk never in an output", test_planted_junk_never_reaches_an_output),

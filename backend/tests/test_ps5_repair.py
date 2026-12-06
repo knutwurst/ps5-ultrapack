@@ -127,6 +127,19 @@ class ParamJson(unittest.TestCase):
         self.assertEqual(r.verdict({**game, "results": [wrap, ok]})["state"], "rebuild")
         self.assertEqual(r.verdict({**game, "results": [wrap, bad]})["state"], "problem")
 
+    def test_the_kernel_block_an_older_build_added_is_rebuilt(self):
+        game = {"ident": {"content_type": 32}, "results": [{"Check": "cnt.digests", "Level": "pass", "Message": "ok"}]}
+        added = {"cpuPageTableSize": 67108864, "flexibleMemorySize": 272629760, "gpuPageTableSize": 67108864}
+        v = r.verdict({**game, "param": {"kernel": added}})
+        row = next((x for x in v["rows"] if x["check"] == "param.kernel"), None)
+        self.assertEqual(v["state"], "rebuild")
+        self.assertTrue(row and row["level"] == "fail" and row["fix"] == r.FIX_REBUILD, row)
+        # a game's own kernel block, or none at all, is no finding
+        for param in ({"kernel": {"flexibleMemorySize": 536870912}}, {"kernel": {**added, "extra": 1}}, {}):
+            v = r.verdict({**game, "param": param})
+            self.assertEqual(v["state"], "ok", param)
+            self.assertFalse(any(x["check"] == "param.kernel" for x in v["rows"]), param)
+
     def test_damaged_blocks_are_never_rebuilt(self):
         game = {"ident": {"content_type": 32}}
         wrap = {"Check": "cnt.wrap", "Level": "fail", "Message": "does not verify with the fPKG key"}
