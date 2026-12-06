@@ -4865,6 +4865,15 @@ class JobDialog(EmbeddedDialog):
         ctk.CTkButton(pl, text="PS5 PKG Tools…", width=140, fg_color=BTN, hover_color=BTN_HOVER, text_color=WHITE,
                       border_width=1, border_color=BTN_BORDER, command=self._open_ps5_repair).pack(side="right")
         self._bind_help(self._HELP["ps5repair"], pl)
+        # a .pkg source: build it again instead of copying it; shown at once, not after the package check
+        rb = self._rebuild_box = ctk.CTkFrame(cin, fg_color=PANEL)
+        self._rebuild_cb = ctk.CTkCheckBox(rb, text="Rebuild", variable=self.rebuild_var, checkbox_width=18,
+                                           checkbox_height=18, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                                           text_color=WHITE, font=opt_font, width=opt_w, command=self._refresh)
+        self._rebuild_cb.pack(side="left")
+        ctk.CTkLabel(rb, text="build the package again with today's fixes instead of copying it",
+                     text_color=MUTED, font=ctk.CTkFont(size=12), anchor="w").pack(side="left", padx=(10, 0))
+        self._bind_help(self._HELP["rebuild"], rb)
 
         orow = self._orow = self._group("3", "Output")
         self._ps5_head_var = TextVar(value="")
@@ -5009,10 +5018,6 @@ class JobDialog(EmbeddedDialog):
         _pc = ctk.CTkCheckBox(p1, text="Rebuild PlayGo", variable=self.regen_var, checkbox_width=18, checkbox_height=18,
                               fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=WHITE, font=ctk.CTkFont(size=12))
         _pc.pack(side="left", padx=(0, 18)); self._bind_help(self._HELP["playgo"], _pc)
-        _rb = ctk.CTkCheckBox(p1, text="Rebuild", variable=self.rebuild_var, checkbox_width=18, checkbox_height=18,
-                              fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=WHITE, font=ctk.CTkFont(size=12),
-                              command=self._refresh)
-        _rb.pack(side="left", padx=(0, 18)); self._bind_help(self._HELP["rebuild"], _rb)
         p2 = ctk.CTkFrame(pk, fg_color=PANEL); p2.pack(fill="x", pady=(2, 6))
         ctk.CTkLabel(p2, text="", width=100).pack(side="left")
         _h1 = ctk.CTkFrame(p2, fg_color=PANEL); _h1.pack(side="left")
@@ -6145,6 +6150,13 @@ class JobDialog(EmbeddedDialog):
                 pb.pack(fill="x", pady=(2, 2), after=self._ps5_boxes[-1])
             else:
                 pb.pack_forget()
+        rbx = getattr(self, "_rebuild_box", None)
+        if rbx is not None:
+            if not ps4 and self._kind == "pkg":
+                if not rbx.winfo_manager():
+                    rbx.pack(fill="x", pady=(2, 2), after=self._ps5_boxes[-1])
+            else:
+                rbx.pack_forget()
         if getattr(self, "_ps4_box", None) is not None:
             self._show_platform("ps4" if ps4 else "ps5")
             if self._mixed():
@@ -6350,7 +6362,7 @@ class JobDialog(EmbeddedDialog):
             self._comp_row.pack_forget()
             self._pkg_opts.pack_forget()
             self._to_hint.set("same format and no changes: copied as it is"
-                              + ("; PS5 PKG Tools rebuild a package" if to == "pkg" else ""))
+                              + ("; tick Rebuild to build it again" if to == "pkg" else ""))
         act = self.after_var.get() if self._after_box.winfo_manager() else "keep"
         then = {"trash": tr("then the source goes to the {TRASH_NAME}", TRASH_NAME=TRASH_NAME),
                 "move": tr("then the source moves"),

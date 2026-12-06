@@ -196,9 +196,14 @@ try:
     if pkg:
         dr = m.JobDialog(app, init_src=str(pkg), init_to="pkg"); root.update()
         dr.out_var.set(str(OUT / "rebuilt")); root.update()
-        ok("dialog.rebuild.off-is-copy", dr._copy_only(dr._stand_in(pkg), "pkg"), "without Rebuild the job copies")
-        dr.rebuild_var.set(True); root.update()
-        ok("dialog.rebuild.on-is-build", not dr._copy_only(dr._stand_in(pkg), "pkg"), "with Rebuild it builds")
+        ok("dialog.rebuild.off-is-copy", dr._copy_only(dr._stand_in(pkg), "pkg")
+           and dr._pkg_opts.winfo_manager() == "", "without Rebuild the job copies and hides the .pkg options")
+        # what the user sees: the switch is shown for a .pkg source at once, and clicking it is what counts
+        ok("dialog.rebuild.visible", dr._rebuild_box.winfo_manager() != "" and dr._rebuild_cb.winfo_manager() != "",
+           f"box={dr._rebuild_box.winfo_manager()!r} cb={dr._rebuild_cb.winfo_manager()!r}")
+        dr._rebuild_cb.toggle(); root.update()
+        ok("dialog.rebuild.on-is-build", dr.rebuild_var.get() and not dr._copy_only(dr._stand_in(pkg), "pkg")
+           and dr._pkg_opts.winfo_manager() != "", "with Rebuild it builds and shows the .pkg options")
         n0 = len(app.queue); dr._add(); settle()
         qr = app.queue[-1] if len(app.queue) > n0 else None
         cmdr = app.build_command(qr)[0] if qr else []
