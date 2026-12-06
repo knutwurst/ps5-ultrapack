@@ -17,10 +17,10 @@ HISTORY
 JOB DIALOG
 
   - New "Rebuild" switch for a .pkg source (under the source, shown at
-    once): a .pkg source with a .pkg output is built
-    again instead of copied, with the current retail fixes and checks;
-    the game data is taken over from the old package. Before, a .pkg with
-    nothing to change could only be rebuilt through Verify PKGs.
+    once): a .pkg source with a .pkg output is built again instead of
+    copied, with the current retail fixes and checks; the game data is
+    taken over from the old package. Before, a .pkg with nothing to
+    change could only be rebuilt through Verify PKGs.
 
 PACKAGE TOOL
 
