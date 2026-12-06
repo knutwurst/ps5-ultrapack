@@ -113,6 +113,12 @@ using (var asm = AssemblyDefinition.ReadAssembly(dll, new ReaderParameters { Rea
     if (p9 < 0) return 3;
     applied++;
 
+    // patch 10: a span of 8-byte single-symbol halves is zeros only when the symbol is 0; the reader
+    // zero-filled every such span, so runs of 0xFF and the like read back as 0x00
+    int p10 = PatchConstantSpans(asm.MainModule);
+    if (p10 < 0) return 3;
+    applied++;
+
     asm.Write();
 }
 Console.WriteLine($"OK: {applied} patch(es) applied to {dll}  (backup: {orig})");
@@ -516,4 +522,90 @@ static int PatchKrakenReuse(ModuleDefinition module)
     }
     Console.WriteLine($"[9] {enc.Name} asks SourceHooks.ReuseBlock before it encodes a block");
     return 1;
+}
+
+static int PatchConstantSpans(ModuleDefinition module)
+{
+    var naps = module.GetType("LibProsperoPkg.PFS.Compression.ProsperoNapsImage");
+    var check = naps?.Methods.FirstOrDefault(m => m.Name == "IsDeduplicatedZeroSpan" && m.Parameters.Count == 1);
+    var decode = naps?.Methods.FirstOrDefault(m => m.Name == "DecodeSpan" && m.Parameters.Count == 3 && m.HasBody);
+    if (naps == null || check == null || decode == null)
+    { Console.Error.WriteLine("[10] FAILED: ProsperoNapsImage.DecodeSpan or IsDeduplicatedZeroSpan not found"); return -1; }
+    if (naps.Methods.Any(m => m.Name == "IsStoredZeroSpan")) { Console.WriteLine("[10] DecodeSpan already checks the stored symbol"); return 1; }
+
+    var il = decode.Body.Instructions;
+    var calls = il.Where(x => x.OpCode == OpCodes.Call && x.Operand is MethodReference mr && mr.Name == check.Name).ToList();
+    // the stored bytes: the first byte[] the method allocates (new byte[span.CompressedLength])
+    VariableDefinition stored = null;
+    for (int k = 0; k + 1 < il.Count && stored == null; k++)
+        if (il[k].OpCode == OpCodes.Newarr && il[k].Operand is TypeReference tr && tr.FullName == "System.Byte")
+            stored = LocalOf(decode.Body, il[k + 1]);
+    if (calls.Count != 1 || stored == null)
+    { Console.Error.WriteLine("[10] FAILED: DecodeSpan does not allocate its stored bytes into a local and call IsDeduplicatedZeroSpan once"); return -1; }
+
+    var ts = module.TypeSystem;
+    // static bool IsStoredZeroSpan(ProsperoNapsSpan span, byte[] stored): the old test, and every 8-byte
+    // half carries symbol 0 (bytes 6..7 of a single-symbol half are 0x40 0x00 for 0x00)
+    var m = new MethodDefinition("IsStoredZeroSpan", MethodAttributes.Private | MethodAttributes.Static | MethodAttributes.HideBySig, ts.Boolean);
+    m.Parameters.Add(new ParameterDefinition("span", ParameterAttributes.None, check.Parameters[0].ParameterType));
+    m.Parameters.Add(new ParameterDefinition("stored", ParameterAttributes.None, new ArrayType(ts.Byte)));
+    var i = new VariableDefinition(ts.Int32);
+    m.Body.Variables.Add(i); m.Body.InitLocals = true;
+    var p = m.Body.GetILProcessor();
+    var retFalse = p.Create(OpCodes.Ldc_I4_0);
+    var retTrue = p.Create(OpCodes.Ldc_I4_1);
+    var loop = p.Create(OpCodes.Ldloc, i);
+    p.Append(p.Create(OpCodes.Ldarg_0));
+    p.Append(p.Create(OpCodes.Call, check));
+    p.Append(p.Create(OpCodes.Brfalse, retFalse));
+    p.Append(p.Create(OpCodes.Ldc_I4_0));
+    p.Append(p.Create(OpCodes.Stloc, i));
+    p.Append(loop);
+    p.Append(p.Create(OpCodes.Ldc_I4_8));
+    p.Append(p.Create(OpCodes.Add));
+    p.Append(p.Create(OpCodes.Ldarg_1));
+    p.Append(p.Create(OpCodes.Ldlen));
+    p.Append(p.Create(OpCodes.Conv_I4));
+    p.Append(p.Create(OpCodes.Bgt, retTrue));          // i + 8 > length: every whole half checked
+    p.Append(p.Create(OpCodes.Ldarg_1));
+    p.Append(p.Create(OpCodes.Ldloc, i));
+    p.Append(p.Create(OpCodes.Ldc_I4_6));
+    p.Append(p.Create(OpCodes.Add));
+    p.Append(p.Create(OpCodes.Ldelem_U1));
+    p.Append(p.Create(OpCodes.Ldc_I4, 0x40));
+    p.Append(p.Create(OpCodes.Bne_Un, retFalse));
+    p.Append(p.Create(OpCodes.Ldarg_1));
+    p.Append(p.Create(OpCodes.Ldloc, i));
+    p.Append(p.Create(OpCodes.Ldc_I4_7));
+    p.Append(p.Create(OpCodes.Add));
+    p.Append(p.Create(OpCodes.Ldelem_U1));
+    p.Append(p.Create(OpCodes.Brtrue, retFalse));
+    p.Append(p.Create(OpCodes.Ldloc, i));
+    p.Append(p.Create(OpCodes.Ldc_I4_8));
+    p.Append(p.Create(OpCodes.Add));
+    p.Append(p.Create(OpCodes.Stloc, i));
+    p.Append(p.Create(OpCodes.Br, loop));
+    p.Append(retTrue);
+    p.Append(p.Create(OpCodes.Ret));
+    p.Append(retFalse);
+    p.Append(p.Create(OpCodes.Ret));
+    naps.Methods.Add(m);
+
+    // DecodeSpan: ldarg span; call IsDeduplicatedZeroSpan  ->  ldarg span; ldloc stored; call IsStoredZeroSpan
+    var call = calls[0];
+    var dp = decode.Body.GetILProcessor();
+    dp.InsertBefore(call, dp.Create(OpCodes.Ldloc, stored));
+    call.Operand = m;
+    Console.WriteLine("[10] DecodeSpan zero-fills a single-symbol span only when its symbol is 0");
+    return 0;
+}
+
+static VariableDefinition LocalOf(MethodBody body, Instruction st)
+{
+    if (st.OpCode == OpCodes.Stloc_0) return body.Variables[0];
+    if (st.OpCode == OpCodes.Stloc_1) return body.Variables[1];
+    if (st.OpCode == OpCodes.Stloc_2) return body.Variables[2];
+    if (st.OpCode == OpCodes.Stloc_3) return body.Variables[3];
+    if (st.OpCode == OpCodes.Stloc_S || st.OpCode == OpCodes.Stloc) return st.Operand as VariableDefinition;
+    return null;
 }

@@ -3,6 +3,26 @@
 ════════════════════════════════════════════════════════════════════════
 
 ────────────────────────────────────────────────────────────────────────
+  v2.7.5
+────────────────────────────────────────────────────────────────────────
+
+PACKAGE TOOL
+
+  - Reading a PS5 .pkg turned every run of one non-zero byte value into
+    zeros: a file of 0xFF bytes, or 128 KiB of one value inside a file,
+    came back as 0x00. The encoder stores such a run as an 8-byte
+    single-symbol block, and the library's reader took every block of that
+    size for a zero block without reading its value. This hit extracting a
+    .pkg (to a folder, .ffpfsc or .exfat), Look inside, and the .pkg -> .pkg
+    rebuild, which wrote those zeros into the new package; the checks after
+    the build could not see it. Packages built from a folder, .ffpfs or
+    .ffpfsc were written correctly. Library patch 10 reads the value now.
+
+  - New tool command constant-spans <pkg>: counts the blocks stored as one
+    repeated byte, per value. A package rebuilt from a .pkg by 2.7.4 or
+    older has no non-zero ones left.
+
+────────────────────────────────────────────────────────────────────────
   v2.7.4
 ────────────────────────────────────────────────────────────────────────
 

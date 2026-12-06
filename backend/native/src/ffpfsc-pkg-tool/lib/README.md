@@ -37,7 +37,7 @@ The one dependency of `ffpfsc-pkg-tool` that is not a NuGet package.
 ## Modification notice (GPL-3 section 5a)
 
 `LibProsperoPkg.dll` was modified by this project (first on 2026-10-05; all patches re-applied
-to build `a3ee4c1a` on 2026-11-18, patches 8 and 9 added on 2026-11-19):
+to build `a3ee4c1a` on 2026-11-18, patches 8 and 9 added on 2026-11-19, patch 10 on 2026-12-06):
 
 1. `ProsperoPkgBuilder.BuildInnerTree`: the local function `FilterFakeLibraryDirectory`
    is replaced by a single `ret`, so a source's `fakelib/` directory is kept intact.
@@ -68,6 +68,11 @@ to build `a3ee4c1a` on 2026-11-18, patches 8 and 9 added on 2026-11-19):
    compressed block for the exact bytes the encoder was given, or say the block is stored raw.
    With no delegate set, every block is encoded as before. The tool uses it to rebuild a package
    from an old one without compressing unchanged data again.
+8. `ProsperoNapsImage.DecodeSpan` (added 2026-12-06): the new private method `IsStoredZeroSpan`
+   takes the old `IsDeduplicatedZeroSpan` test and also requires that every 8-byte
+   single-symbol half carries the symbol 0 (bytes 6..7 are `40 00`). `DecodeSpan` calls it with
+   the stored bytes instead of the old test, so a run of one non-zero byte value is decoded
+   instead of being zero-filled.
 (A further change, `ProsperoPackageArchive.ResolveParallelism` returning 1, was applied from
 2026-10-05 to 2026-10-06 and is gone: the crash it worked around was the tool's compressed
 single-file bundle, see `../patches/README.md`.)

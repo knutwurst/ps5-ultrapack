@@ -868,6 +868,43 @@ def test_pkg_rebuild_with_packed_small_files(r: Runner):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_constant_blocks_read_back(r: Runner):
+    # the encoder stores a run of one byte value as an 8-byte single-symbol half; the library's reader
+    # took every such half for zeros, so extracts and rebuilds turned 0xFF runs into 0x00
+    src = r.work / "const_src"; shutil.rmtree(src, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+    (src / "c").mkdir()
+    want = {}
+    for b in (0x00, 0x01, 0x20, 0xAA, 0xFF):
+        for n in (1000, 1 << 16, (1 << 18) + 7):
+            want[f"c/b{b:02X}_{n}.bin"] = bytes([b]) * n
+    want["c/mixed.bin"] = os.urandom(1 << 18) + b"\xff" * (1 << 18) + b"\x00" * (1 << 18) + b"\x20" * 100
+    for rel, data in want.items():
+        (src / rel).write_bytes(data)
+    a, b, xa, xb = (r.work / n for n in ("const_a", "const_b", "const_xa", "const_xb"))
+    for d in (a, b, xa, xb):
+        shutil.rmtree(d, ignore_errors=True)
+    a.mkdir(); b.mkdir()
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099"]
+    rc, log = r.run_tool(["build", str(src), str(a), *ids, "--mode", "kraken", "--kraken-backend", "builtin"])
+    old = next(a.glob("*.pkg"), None)
+    if not r.check("const.build", rc == 0 and old is not None, "built", log[-300:]):
+        return
+    rc, log = r.run_cli([str(old), str(b), "--to", "pkg", "--rebuild", "--copy-mode", "keep",
+                         "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin"])
+    new = next(b.glob("*.pkg"), None)
+    r.check("const.rebuild", rc == 0 and new is not None, "rebuilt", log[-400:])
+    for label, pkg, d in (("extract", old, xa), ("rebuild", new, xb)):
+        if pkg is None:
+            continue
+        r.run_tool(["extract-inner", str(pkg), str(d)])
+        bad = [k for k, v in want.items() if not (d / k).is_file() or (d / k).read_bytes() != v]
+        r.check(f"const.{label}-same-bytes", not bad, f"{len(want)} files, every byte the same",
+                f"{len(bad)} differ: {bad[:6]}")
+    for d in (src, a, b, xa, xb):
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def test_source_never_lost(r: Runner):
     # the user's original must stay byte for byte until a checked package is in its place: every way a
     # rebuild or a build can go wrong is forced here and the source compared afterwards
@@ -2125,6 +2162,7 @@ def main():
         ("pkg route counts image files", test_pkg_route_counts_image_files),
         ("rebuild replaces only when checked", test_rebuild_replaces_source_only_when_checked),
         ("pkg rebuild, packed small files", test_pkg_rebuild_with_packed_small_files),
+        ("constant blocks read back",       test_constant_blocks_read_back),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),
         ("planted junk never in an output", test_planted_junk_never_reaches_an_output),

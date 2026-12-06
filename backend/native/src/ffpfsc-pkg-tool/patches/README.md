@@ -175,3 +175,19 @@ the old package's level gives the same bytes as compressing again (`pkg rebuild 
 blocks` in `test_fpkg_pipelines.py`). A package built at another level keeps its old blocks:
 valid, with that level's sizes.
 
+## Patch 10 — a run of one byte value is not a zero block
+
+The Kraken encoder stores a 128 KiB half that holds one byte value as an 8-byte single-symbol
+Huffman array: a 5-byte header, then `00`, `0x40 | v >> 2` and `v << 6`. Sony's own encoder writes
+its all-zero halves the same way (`27 FF FC 00 03 00 40 00`). The reader's `DecodeSpan` asked
+`IsDeduplicatedZeroSpan`, which only looks at the span's lengths and modes, and zero-filled every
+such span without reading the symbol. A file of 0xFF bytes came back as zeros, and so did any
+constant run in an extract, in Look inside and in a .pkg -> .pkg rebuild, which then wrote those
+zeros into the new package. The stored package itself was right.
+
+The patcher adds `IsStoredZeroSpan(ProsperoNapsSpan span, byte[] stored)`: the old test, and every
+8-byte half's bytes 6..7 are `40 00`. In `DecodeSpan` the call to `IsDeduplicatedZeroSpan(span)`
+gets the stored bytes (the method's first `byte[]` local) as a second argument and is redirected
+to the new method. Every other span decodes through the Kraken decoder, which handles
+single-symbol arrays. `constant blocks read back` in `test_fpkg_pipelines.py` covers extract and
+rebuild; `ffpfsc-pkg-tool constant-spans <pkg>` counts such spans per byte value in a package.

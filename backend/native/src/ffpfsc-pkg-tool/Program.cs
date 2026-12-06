@@ -21,7 +21,7 @@ namespace PkgTool;
 
 internal static partial class Program
 {
-    const string ToolVersion = "2.7.4";
+    const string ToolVersion = "2.7.5";
 
     static int Main(string[] args)
     {
@@ -49,6 +49,7 @@ internal static partial class Program
                 "build" => CmdBuild(args),
                 "validate" => CmdValidate(args),
                 "verify-blocks" => BlockCheck.Cmd(args),
+                "constant-spans" => ConstantSpans.Cmd(args),
                 "ampr-index" => CmdAmprIndex(args),
                 "completeness" => CmdCompleteness(args),
                 "path-hash" => CmdPathHash(args),
@@ -78,6 +79,7 @@ internal static partial class Program
         Console.WriteLine("  list-inner    <pkg> [--passcode P]");
         Console.WriteLine("  path-hash     <path>...   (the hash playgo-hash-table.dat holds for a path)");
         Console.WriteLine("  verify-blocks <pkg> [--passcode P]   (every image block against its checksum; reads the whole package)");
+        Console.WriteLine("  constant-spans <pkg> [--passcode P]  (Kraken spans stored as one repeated byte, counted by value)");
         Console.WriteLine("  ampr-index    <folder>          (re)write <folder>/ampr_emu.index (AMPRIDX3) over its files");
         Console.WriteLine("      One JSON object on stdout: the /app0 tree (files with logical sizes, every");
         Console.WriteLine("      directory, CNT-lifted sce_sys metadata tagged \"source\":\"cnt\") — read via");
