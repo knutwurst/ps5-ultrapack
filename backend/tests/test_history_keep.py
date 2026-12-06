@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2024-2026 Knutwurst, https://github.com/knutwurst/ps5-ultrapack
 # Additional terms under section 7 of the GPL apply, see the NOTICE file.
-"""The history keeps the last 1000 jobs, and each entry says what the job was built from."""
+"""The history keeps the last 10000 jobs, and each entry says what the job was built from."""
 import json
 import shutil
 import sys
@@ -26,12 +26,12 @@ class HistoryKeepTest(unittest.TestCase):
         m.APP_DIR, m.HISTORY_FILE = self._saved
         shutil.rmtree(self.td, ignore_errors=True)
 
-    def test_keeps_the_last_1000(self):
-        self.assertTrue(m.save_history([{"name": f"g{i}"} for i in range(1500)]))
+    def test_keeps_the_last_10000(self):
+        self.assertTrue(m.save_history([{"name": f"g{i}"} for i in range(10500)]))
         got = json.loads(m.HISTORY_FILE.read_text())
-        self.assertEqual(len(got), 1000)
+        self.assertEqual(len(got), 10000)
         self.assertEqual(got[0]["name"], "g500")
-        self.assertEqual(got[-1]["name"], "g1499")
+        self.assertEqual(got[-1]["name"], "g10499")
 
     def test_entry_names_its_source(self):
         e = m.history_entry(types.SimpleNamespace(name="Game", title_id="PPSA00000", size=100,
