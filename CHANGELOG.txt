@@ -22,6 +22,16 @@ PACKAGE TOOL
     repeated byte, per value. A package rebuilt from a .pkg by 2.7.4 or
     older has no non-zero ones left.
 
+LOG
+
+  - Diagnostics (Log view) now also holds the last job's source and output:
+    the file list with sizes, and checksums plus the first 64 bytes of the
+    files a build changes (eboot.bin, modules, fakelib, sce_sys, AMPR
+    indexes), for a folder or a .pkg; for a .pkg also its header, listing
+    and constant-span counts. A bug report then shows how a package differs
+    from its source without any extra tool. It is collected in the
+    background, game data itself is listed but not read.
+
 ────────────────────────────────────────────────────────────────────────
   v2.7.4
 ────────────────────────────────────────────────────────────────────────

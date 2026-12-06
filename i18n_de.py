@@ -771,6 +771,7 @@ GERMAN: dict[str, str] = {
     "No temp folder is set.": "Es ist kein Temp-Ordner gesetzt.",
     "Error": "Fehler",
     "Failed to create diagnostic ZIP.": "Das Diagnose-ZIP konnte nicht erstellt werden.",
+    "Saving the diagnostic report, with the files of the last job...": "Der Diagnosebericht wird gespeichert, mit den Dateien des letzten Jobs ...",
     "No compressions recorded yet.\n": "Noch keine Kompressionen aufgezeichnet.\n",
     "Copied": "Kopiert",
     "Compression result copied to clipboard.": "Kompressionsergebnis in die Zwischenablage kopiert.",

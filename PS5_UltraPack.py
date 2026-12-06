@@ -2008,7 +2008,8 @@ def _redact_settings_for_export(data):
     return data
 
 
-def export_diagnostic_zip(last_cmd: str = "", extra_info: str = "") -> Path | None:
+def export_diagnostic_zip(last_cmd: str = "", extra_info: str = "", job=None) -> Path | None:
+    """job: (source, output) of the last job; their file lists and key-file checksums go in too"""
     ensure_app_dir()
     zip_path = APP_DIR / f"diagnostic_{time.strftime('%Y%m%d_%H%M%S')}.zip"
     try:
@@ -2046,6 +2047,16 @@ def export_diagnostic_zip(last_cmd: str = "", extra_info: str = "") -> Path | No
             except Exception:
                 pass
 
+            job_notes = []
+            if job and any(job):
+                try:
+                    _bd = str(backend_base_dir())
+                    if _bd not in sys.path:
+                        sys.path.insert(0, _bd)
+                    import diag_files
+                    job_notes = diag_files.collect(zf, *job)
+                except Exception as e:
+                    job_notes = [f"job files could not be read: {e}"]
             session_info = "\n".join([
                 f"{APP_NAME} {APP_VERSION}",
                 f"Generated:      {now_datetime()}",
@@ -2058,6 +2069,8 @@ def export_diagnostic_zip(last_cmd: str = "", extra_info: str = "") -> Path | No
                 f"Temp Drive:     {_drive_info(temp_p)}",
                 f"Output Folder:  {out_p or ' - '}",
                 f"Output Drive:   {_drive_info(out_p)}",
+                "",
+                *job_notes,
                 "",
                 extra_info,
             ])
@@ -8779,6 +8792,7 @@ class App:
         self.pending_start = False
         self.worker = None
         self._last_cmd_str = ""
+        self._last_job_paths = ("", "")     # source and output of the last finished job, for Diagnostics
         self._theme = "dark"
         self._batch_total   = 0
         self._batch_done    = 0
@@ -17384,16 +17398,33 @@ class App:
             messagebox.showerror("Clean temp", tr("Could not clean the temp folder:\n{e}", e=e))
 
     def export_diagnostics(self):
-        zip_path = export_diagnostic_zip(last_cmd=self._last_cmd_str)
-        if zip_path and zip_path.exists():
-            ok = ask_confirm(
-                "Diagnostic package",
-                tr("Diagnostic ZIP saved to:\n{zip_path}", zip_path=zip_path), REVEAL_LABEL, "Close"
-            )
-            if ok:
-                open_path(APP_DIR)
-        else:
-            messagebox.showerror("Error", "Failed to create diagnostic ZIP.")
+        # reading the last job's files can take a minute (checksums, the package's listing): off the main thread
+        if getattr(self, "_diag_busy", False):
+            return
+        self._diag_busy = True
+        self.log("INFO", tr("Saving the diagnostic report, with the files of the last job..."))
+        box: dict = {}
+        cmd, job = self._last_cmd_str, self._last_job_paths
+
+        def work():
+            box["zip"] = export_diagnostic_zip(last_cmd=cmd, job=job)
+
+        def poll():
+            if "zip" not in box:
+                self.after(200, poll); return
+            self._diag_busy = False
+            zip_path = box["zip"]
+            if zip_path and zip_path.exists():
+                ok = ask_confirm(
+                    "Diagnostic package",
+                    tr("Diagnostic ZIP saved to:\n{zip_path}", zip_path=zip_path), REVEAL_LABEL, "Close"
+                )
+                if ok:
+                    open_path(APP_DIR)
+            else:
+                messagebox.showerror("Error", "Failed to create diagnostic ZIP.")
+        threading.Thread(target=work, daemon=True).start()
+        self.after(200, poll)
 
     # history and statistics
     def refresh_history(self):
@@ -18026,6 +18057,9 @@ class App:
         try:
             success, msg, last_cmd = self.done_q.get_nowait()
             self._last_cmd_str = last_cmd
+            _jw = self.worker
+            self._last_job_paths = (str(getattr(getattr(_jw, "item", None), "path", "") or ""),
+                                    str(getattr(_jw, "output_path", "") or ""))
 
             completed_item = self._active_item
             if completed_item is not None and completed_item in self.queue:
