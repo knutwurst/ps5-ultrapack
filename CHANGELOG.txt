@@ -14,6 +14,13 @@ HISTORY
     the app version. A package built from a .pkg can then be told from one
     built from a folder or .ffpfsc later.
 
+JOB DIALOG
+
+  - New .pkg option "Rebuild": a .pkg source with a .pkg output is built
+    again instead of copied, with the current retail fixes and checks;
+    the game data is taken over from the old package. Before, a .pkg with
+    nothing to change could only be rebuilt through Verify PKGs.
+
 PACKAGE TOOL
 
   - A source that already holds LZ4 or zstd asset packs keeps its own

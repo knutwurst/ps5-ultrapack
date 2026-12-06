@@ -289,6 +289,8 @@ GERMAN: dict[str, str] = {
     ".pkg options:": ".pkg-Optionen:",
     "Retail fixes": "Retail-Korrekturen",
     "Rebuild PlayGo": "PlayGo neu bauen",
+    "Rebuild": "Neu bauen",
+    "For a .pkg source with a .pkg output: builds the package again instead of copying it, with the current retail fixes and checks. The game data is taken over from the old package. Without it, a .pkg with nothing to change is copied as it is.": "Für eine .pkg-Quelle mit .pkg-Ausgabe: baut das Paket neu, statt es zu kopieren, mit den aktuellen Retail fixes und Prüfungen. Die Spieldaten werden aus dem alten Paket übernommen. Ohne diese Option wird eine .pkg, an der sich nichts ändert, unverändert kopiert.",
     "More options…": "Weitere Optionen…",
     "Content ID": "Content-ID",
     "Title ID": "Title-ID",

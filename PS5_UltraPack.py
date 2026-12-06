@@ -4470,6 +4470,9 @@ class JobDialog(EmbeddedDialog):
         "retail": "Keep on: drops placeholder licenses and issues a valid debug license, sets the retail DRM type "
                   "and flag, rebuilds a corrupt PlayGo set and repairs presentation images, as verified on a "
                   "console. Off only for a byte-exact repack.",
+        "rebuild": "For a .pkg source with a .pkg output: builds the package again instead of copying it, with "
+                   "the current retail fixes and checks. The game data is taken over from the old package. "
+                   "Without it, a .pkg with nothing to change is copied as it is.",
         "playgo": "Off (recommended): the game's PlayGo layout is kept and only the image ranges are recomputed. "
                   "On: a fresh one-chunk set is written. A corrupt set is rebuilt either way; switch this on only "
                   "for a title that installs but does not start (CE-100022-5).",
@@ -4602,6 +4605,8 @@ class JobDialog(EmbeddedDialog):
         self.retail_var = tk.BooleanVar(value=bool(fp.get("retail_normalize", True)))
         self.hdr_var = tk.StringVar(value=_hdr_mode(fp.get("hdr_flag", "auto")))
         self.regen_var = tk.BooleanVar(value=bool(fp.get("regen_playgo", False)))
+        # a .pkg source to .pkg: build it again instead of copying it, with today's fixes and checks
+        self.rebuild_var = tk.BooleanVar(value=bool(getattr(item, "chain_rebuild", False)) if item else False)
         try:
             _lvl = int(fp.get("level", 7))
         except Exception:
@@ -5004,6 +5009,10 @@ class JobDialog(EmbeddedDialog):
         _pc = ctk.CTkCheckBox(p1, text="Rebuild PlayGo", variable=self.regen_var, checkbox_width=18, checkbox_height=18,
                               fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=WHITE, font=ctk.CTkFont(size=12))
         _pc.pack(side="left", padx=(0, 18)); self._bind_help(self._HELP["playgo"], _pc)
+        _rb = ctk.CTkCheckBox(p1, text="Rebuild", variable=self.rebuild_var, checkbox_width=18, checkbox_height=18,
+                              fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=WHITE, font=ctk.CTkFont(size=12),
+                              command=self._refresh)
+        _rb.pack(side="left", padx=(0, 18)); self._bind_help(self._HELP["rebuild"], _rb)
         p2 = ctk.CTkFrame(pk, fg_color=PANEL); p2.pack(fill="x", pady=(2, 6))
         ctk.CTkLabel(p2, text="", width=100).pack(side="left")
         _h1 = ctk.CTkFrame(p2, fg_color=PANEL); _h1.pack(side="left")
@@ -6083,7 +6092,8 @@ class JobDialog(EmbeddedDialog):
             chain_zstd=self._zstd_packs() and to in ultra_core.ZSTD_TARGETS,
             chain_zstd_unpack=bool(self.zstd_var.get()) and self.zstd_mode_var.get() == "unpack",
             patch_source=(self.patch_var.get().strip() if self.patch_on_var.get() else None),
-            backport_target=(self.backport_target_var.get() if self.backport_on_var.get() else None))
+            backport_target=(self.backport_target_var.get() if self.backport_on_var.get() else None),
+            chain_rebuild=bool(self.rebuild_var.get()) and to == "pkg")
 
     def _refresh(self):
         ps4 = self._kind == "ps4"
@@ -6630,6 +6640,7 @@ class JobDialog(EmbeddedDialog):
         # the picked folder stays even when its sources are moved or cleaned up
         root = str(p if (p.is_dir() and not ultra_core.is_game_folder(p)) else p.parent)
         sign_on, lz4_on = bool(self.sign_var.get()), self._lz4_packs()
+        rebuild_on = bool(self.rebuild_var.get())
         lz4_unpack = bool(self.lz4_var.get()) and self.lz4_mode_var.get() == "unpack"
         lz4_profile = (self.lz4_profile_var.get() or "").strip() if lz4_on else ""
         zstd_on = self._zstd_packs()
@@ -6656,6 +6667,7 @@ class JobDialog(EmbeddedDialog):
                                      zstd=zstd, zstd_level=zstd_level if zstd else None, zstd_unpack=zstd_unpack)
             if to == "pkg":
                 app._apply_fpkg_params(it, pkg_params)
+                it.chain_rebuild = rebuild_on
             it.compression_level = ff_level if to == "ffpfsc" else None
             it.auto_organize = organize
             return it

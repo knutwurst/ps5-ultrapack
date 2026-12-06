@@ -192,6 +192,20 @@ try:
     ok("dialog.add.remembered", app.fpkg_defaults["inner"] == "kraken" and app.fpkg_defaults["level"] == -4, str(app.fpkg_defaults))
     cmdq, *_ = app.build_command(q)
     ok("build_command.fast-preset", "--compression-level" in cmdq and cmdq[cmdq.index("--compression-level")+1] == "-4", " ".join(cmdq[-8:]))
+    # a .pkg to .pkg with nothing to change is a copy; "Rebuild" makes it a build that reads the old package
+    if pkg:
+        dr = m.JobDialog(app, init_src=str(pkg), init_to="pkg"); root.update()
+        dr.out_var.set(str(OUT / "rebuilt")); root.update()
+        ok("dialog.rebuild.off-is-copy", dr._copy_only(dr._stand_in(pkg), "pkg"), "without Rebuild the job copies")
+        dr.rebuild_var.set(True); root.update()
+        ok("dialog.rebuild.on-is-build", not dr._copy_only(dr._stand_in(pkg), "pkg"), "with Rebuild it builds")
+        n0 = len(app.queue); dr._add(); settle()
+        qr = app.queue[-1] if len(app.queue) > n0 else None
+        cmdr = app.build_command(qr)[0] if qr else []
+        ok("dialog.rebuild.queued", qr is not None and qr.chain_rebuild and "--rebuild" in cmdr,
+           f"queued={qr is not None} rebuild={getattr(qr, 'chain_rebuild', None)} cmd={' '.join(cmdr[-6:])} errors={errors[-1:]}")
+        if qr is not None:
+            app.queue.remove(qr)
     from test_backport import _elf_with_imports as _ampr_elf
     _ag = S / "ampr_game"
     if _ag.exists(): shutil.rmtree(_ag)
