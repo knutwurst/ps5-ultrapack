@@ -905,6 +905,37 @@ def test_constant_blocks_read_back(r: Runner):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_retail_keeps_kernel_as_the_source_has_it(r: Runner):
+    # a param.json without a kernel block runs with the console's defaults; the retail fixes used to add
+    # fixed values from another title (260 MiB flexible memory, 64 MiB page tables), which broke a game
+    for label, kernel in (("none", None), ("own", {"flexibleMemorySize": 123 << 20})):
+        src = r.work / f"kern_{label}"; shutil.rmtree(src, ignore_errors=True)
+        shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+        pj = src / "sce_sys" / "param.json"
+        doc = json.loads(pj.read_text(encoding="utf-8"))
+        doc["applicationDrmType"] = "standard"          # the retail fixes only run for a standard app
+        doc.pop("kernel", None)
+        if kernel:
+            doc["kernel"] = kernel
+        pj.write_text(json.dumps(doc), encoding="utf-8")
+        out = r.work / f"kern_{label}_out"; x = r.work / f"kern_{label}_x"
+        for d in (out, x):
+            shutil.rmtree(d, ignore_errors=True)
+        out.mkdir()
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099", "--mode", "kraken", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check(f"kernel.{label}.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            continue
+        mf = r.work / f"kern_{label}.txt"; mf.write_text("sce_sys/param.json\n", encoding="utf-8")
+        r.run_tool(["extract-inner", str(pkg), str(x), "--members", str(mf)])
+        got = json.loads((x / "sce_sys" / "param.json").read_text(encoding="utf-8"))
+        r.check(f"kernel.{label}.as-source", got.get("kernel") == kernel and "added kernel" not in log,
+                f"kernel {'absent' if kernel is None else 'kept'} as in the source", f"got {got.get('kernel')}")
+        for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_source_never_lost(r: Runner):
     # the user's original must stay byte for byte until a checked package is in its place: every way a
     # rebuild or a build can go wrong is forced here and the source compared afterwards
@@ -2163,6 +2194,7 @@ def main():
         ("rebuild replaces only when checked", test_rebuild_replaces_source_only_when_checked),
         ("pkg rebuild, packed small files", test_pkg_rebuild_with_packed_small_files),
         ("constant blocks read back",       test_constant_blocks_read_back),
+        ("retail keeps the source kernel",  test_retail_keeps_kernel_as_the_source_has_it),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),
         ("planted junk never in an output", test_planted_junk_never_reaches_an_output),

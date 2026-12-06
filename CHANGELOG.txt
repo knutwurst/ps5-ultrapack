@@ -3,6 +3,25 @@
 ════════════════════════════════════════════════════════════════════════
 
 ────────────────────────────────────────────────────────────────────────
+  v2.7.6
+────────────────────────────────────────────────────────────────────────
+
+PACKAGE TOOL
+
+  - Retail fixes no longer add a kernel block to a param.json that has
+    none. They added fixed values taken from another title (260 MiB
+    flexible memory, 64 MiB CPU and GPU page tables); without a block the
+    console uses its own defaults. A game converted from a working folder
+    showed a green screen and broken text as an installed package, and the
+    added block was the one difference in its param.json. A source's own
+    kernel block is kept as it is, as before.
+
+LOG
+
+  - The Diagnostics button did nothing in 2.7.5: the new background
+    export reported back through a method the main window does not have.
+
+────────────────────────────────────────────────────────────────────────
   v2.7.5
 ────────────────────────────────────────────────────────────────────────
 

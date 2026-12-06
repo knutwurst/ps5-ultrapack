@@ -22,6 +22,7 @@ static class ConstantSpans
         var spans = img.Plan.Spans;
         long zero = 0, zeroBytes = 0, other = 0, otherBytes = 0;
         var byValue = new SortedDictionary<int, long>();
+        var byLength = new SortedDictionary<string, long>(StringComparer.Ordinal);
         foreach (var s in spans)
         {
             bool odd = s.Odd == 1 && s.CompressedLength == 16 && s.UncompressedLength > 16;
@@ -35,6 +36,7 @@ static class ConstantSpans
                 int v = ((b[h + 6] & 0x3F) << 2) | (b[h + 7] >> 6);
                 if (value == -1) value = v; else if (value != v) { value = -2; break; }
             }
+            if (value >= 0) { var k = $"{s.UncompressedLength}:{value:X2}"; byLength[k] = byLength.GetValueOrDefault(k) + 1; }
             if (value == 0) { zero++; zeroBytes += s.UncompressedLength; }
             else if (value > 0) { other++; otherBytes += s.UncompressedLength; byValue[value] = byValue.GetValueOrDefault(value) + 1; }
         }
@@ -46,6 +48,7 @@ static class ConstantSpans
             ["constant_spans"] = other,
             ["constant_bytes"] = otherBytes,
             ["by_value"] = byValue.ToDictionary(k => k.Key.ToString("X2"), k => k.Value),
+            ["by_length"] = byLength,
         };
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(doc));
         return 0;

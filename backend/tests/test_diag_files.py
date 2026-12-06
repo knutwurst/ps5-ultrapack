@@ -100,3 +100,39 @@ class DiagFilesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DiagnosticsButtonTest(unittest.TestCase):
+    """App.export_diagnostics runs the export off the main thread and shows the result through root.after"""
+
+    def test_button_saves_and_reports(self):
+        td = Path(tempfile.mkdtemp(prefix="diag_btn_"))
+        old = os.environ.get("PS5_FFPFSC_APP_DIR")
+        os.environ["PS5_FFPFSC_APP_DIR"] = str(td / "app")
+        try:
+            code = (
+                "import sys, time, types\n"
+                f"sys.path.insert(0, {str(REPO)!r})\n"
+                "sys.argv = ['x']\n"
+                "import PS5_UltraPack as m\n"
+                "shown = []\n"
+                "m.ask_confirm = lambda *a, **k: shown.append(a[1]) or False\n"
+                "class Root:\n"
+                "    def __init__(self): self.calls = []\n"
+                "    def after(self, ms, fn): self.calls.append(fn)\n"
+                "root = Root()\n"
+                "app = types.SimpleNamespace(root=root, _last_cmd_str='', _last_job_paths=('', ''), log=lambda *a: None)\n"
+                "m.App.export_diagnostics(app)\n"
+                "t = time.time()\n"
+                "while not shown and time.time() - t < 60:\n"
+                "    if root.calls: root.calls.pop(0)()\n"
+                "    time.sleep(0.05)\n"
+                "print('SHOWN' if shown else 'NOTHING', shown)\n")
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+            self.assertIn("SHOWN", r.stdout, r.stdout[-500:] + r.stderr[-1500:])
+        finally:
+            if old is None:
+                os.environ.pop("PS5_FFPFSC_APP_DIR", None)
+            else:
+                os.environ["PS5_FFPFSC_APP_DIR"] = old
+            shutil.rmtree(td, ignore_errors=True)

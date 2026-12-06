@@ -133,7 +133,7 @@ except Exception:
     _HAS_DND = False
 
 APP_NAME = "PS5 UltraPack"
-APP_VERSION = "2.7.5"
+APP_VERSION = "2.7.6"
 # archive unpack fills the first slice of overall progress so it never goes back
 ARCHIVE_EXTRACT_OVERALL_PCT = 25
 # copy jobs unpack on the output drive, so a rename follows (or a copy across drives)
@@ -17411,7 +17411,7 @@ class App:
 
         def poll():
             if "zip" not in box:
-                self.after(200, poll); return
+                self.root.after(200, poll); return
             self._diag_busy = False
             zip_path = box["zip"]
             if zip_path and zip_path.exists():
@@ -17424,7 +17424,7 @@ class App:
             else:
                 messagebox.showerror("Error", "Failed to create diagnostic ZIP.")
         threading.Thread(target=work, daemon=True).start()
-        self.after(200, poll)
+        self.root.after(200, poll)
 
     # history and statistics
     def refresh_history(self):

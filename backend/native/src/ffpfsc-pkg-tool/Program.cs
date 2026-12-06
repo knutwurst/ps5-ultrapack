@@ -21,7 +21,7 @@ namespace PkgTool;
 
 internal static partial class Program
 {
-    const string ToolVersion = "2.7.5";
+    const string ToolVersion = "2.7.6";
 
     static int Main(string[] args)
     {
@@ -50,6 +50,7 @@ internal static partial class Program
                 "validate" => CmdValidate(args),
                 "verify-blocks" => BlockCheck.Cmd(args),
                 "constant-spans" => ConstantSpans.Cmd(args),
+                "encoder-check" => EncoderCheck.Cmd(args),
                 "ampr-index" => CmdAmprIndex(args),
                 "completeness" => CmdCompleteness(args),
                 "path-hash" => CmdPathHash(args),
@@ -80,6 +81,7 @@ internal static partial class Program
         Console.WriteLine("  path-hash     <path>...   (the hash playgo-hash-table.dat holds for a path)");
         Console.WriteLine("  verify-blocks <pkg> [--passcode P]   (every image block against its checksum; reads the whole package)");
         Console.WriteLine("  constant-spans <pkg> [--passcode P]  (Kraken spans stored as one repeated byte, counted by value)");
+        Console.WriteLine("  encoder-check <pkg> [--samples N]     (were the Kraken blocks made by the built-in encoder? re-encodes a sample)");
         Console.WriteLine("  ampr-index    <folder>          (re)write <folder>/ampr_emu.index (AMPRIDX3) over its files");
         Console.WriteLine("      One JSON object on stdout: the /app0 tree (files with logical sizes, every");
         Console.WriteLine("      directory, CNT-lifted sce_sys metadata tagged \"source\":\"cnt\") — read via");
@@ -1937,7 +1939,9 @@ internal static partial class Program
                     Console.Error.WriteLine($"  [self-hdr] set retail bit (byte 0x0B: 0x10) on {selfPatched} eboot.bin/*.prx; left {selfLeft} untouched");
 
                     string? drmTo = sourceIsDemo || (sourceIsUpgradable && upgradableDrm == "standard") ? "standard" : null;
-                    RewriteStagedParamJson(srcSceSys, stagedSceSys, hdrFlag, addKernel: true, tag: "retail", drmTo: drmTo);
+                    // no kernel block is added: without one the console uses its defaults, and fixed values from
+                    // another title broke a game's graphics; a source's own block is kept as it is
+                    RewriteStagedParamJson(srcSceSys, stagedSceSys, hdrFlag, addKernel: false, tag: "retail", drmTo: drmTo);
                     if (sourceIsDemo)
                         Console.Error.WriteLine("  [retail] applicationDrmType demo -> standard (the library licenses standard only)");
                     if (sourceIsUpgradable)
@@ -2182,7 +2186,7 @@ internal static partial class Program
         return 0;
     }
 
-    // HDR bit 29 per --hdr-flag (auto keeps the source's) plus a kernel block when missing
+    // HDR bit 29 per --hdr-flag (auto keeps the source's); addKernel adds a kernel block when missing (unused)
     static void RewriteStagedParamJson(string srcSceSys, string stagedSceSys, string hdrFlag, bool addKernel, string tag, string? drmTo = null)
     {
         var srcParam = Path.Combine(srcSceSys, "param.json");
