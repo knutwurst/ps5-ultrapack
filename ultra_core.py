@@ -2671,13 +2671,36 @@ def load_history():
         return []
 
 
+HISTORY_KEEP = 1000   # jobs kept in history.json, about 300 bytes each
+
+
+def history_entry(item, output, final_size, elapsed, app_version: str = "") -> dict:
+    """one finished job; source and kind say later what a package was built from"""
+    saved = item.size - final_size if item.size and final_size else 0
+    return {
+        "date": now_datetime(),
+        "name": item.name,
+        "title_id": item.title_id,
+        "original": item.size,
+        "final": final_size,
+        "saved": saved,
+        "pct": saved / item.size * 100 if item.size else 0,
+        "elapsed": elapsed,
+        "output": output,
+        "source": str(getattr(item, "path", "") or ""),
+        "operation": getattr(item, "operation", "") or "",
+        "chain_to": getattr(item, "chain_to", None) or "",
+        "app_version": app_version,
+    }
+
+
 def save_history(items) -> bool:
     """writes nothing while the last read failed, or the old entries would be lost"""
     ensure_app_dir()
     with _SETTINGS_LOCK:
         if _HISTORY_UNREADABLE and HISTORY_FILE.exists():
             return False
-        _atomic_write_text(HISTORY_FILE, json.dumps(items[-100:], indent=2))
+        _atomic_write_text(HISTORY_FILE, json.dumps(items[-HISTORY_KEEP:], indent=2))
         return True
 
 
@@ -4902,6 +4925,8 @@ __all__ = [
     "prune_art_cache",
     "load_history",
     "save_history",
+    "history_entry",
+    "HISTORY_KEEP",
     "_HISTORY_CORRUPT_COPY",
     "_SETTINGS_UNREADABLE",
     "_SETTINGS_CORRUPT_COPY",

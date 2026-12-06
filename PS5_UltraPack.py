@@ -133,7 +133,7 @@ except Exception:
     _HAS_DND = False
 
 APP_NAME = "PS5 UltraPack"
-APP_VERSION = "2.7.6"
+APP_VERSION = "2.7.7"
 # archive unpack fills the first slice of overall progress so it never goes back
 ARCHIVE_EXTRACT_OVERALL_PCT = 25
 # copy jobs unpack on the output drive, so a rename follows (or a copy across drives)
@@ -17317,20 +17317,10 @@ class App:
         self.done_q.put((success, msg, last_cmd))
 
     def add_history(self, item, output, final_size, elapsed):
-        saved = item.size - final_size if item.size and final_size else 0
-        pct = saved / item.size * 100 if item.size else 0
+        entry = history_entry(item, output, final_size, elapsed, app_version=APP_VERSION)
+        saved, pct = entry["saved"], entry["pct"]
         hist = load_history()
-        hist.append({
-            "date": now_datetime(),
-            "name": item.name,
-            "title_id": item.title_id,
-            "original": item.size,
-            "final": final_size,
-            "saved": saved,
-            "pct": pct,
-            "elapsed": elapsed,
-            "output": output,
-        })
+        hist.append(entry)
         save_history(hist)
         rating, _ = compression_rating(pct)
         self.saved_var.set(f"Saved: {format_size(saved)}")
