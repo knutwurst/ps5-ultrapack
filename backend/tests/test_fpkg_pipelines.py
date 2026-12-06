@@ -500,6 +500,66 @@ def test_ampr_index_without_leftovers(r: Runner):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_ampr_index_matches_the_package(r: Runner):
+    # the index listed the root entitlement files the library drops, and gave a loose ELF in fakelib/
+    # with another extension its unsigned size although the library packs it signed
+    src = r.work / "ampr_gap"; shutil.rmtree(src, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+    pj = src / "sce_sys" / "param.json"
+    pj.write_text(json.dumps({**json.loads(pj.read_text()), "applicationDrmType": "standard"}))
+    (src / "fakelib").mkdir(); shutil.copyfile(src / "eboot.bin", src / "fakelib" / "libSceAmpr.sprx")
+    shutil.copyfile(src / "eboot.bin", src / "fakelib" / "libOther.so")
+    (src / "entitlements.txt").write_text("x"); (src / "entitlement_key.dat").write_bytes(b"k" * 16)
+    out = r.work / "ampr_gap_out"; shutil.rmtree(out, ignore_errors=True); out.mkdir()
+    rc, log = r.run_cli([str(src), str(out), "--fpkg-build", str(src), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                         "--title-id", "PPSA99099", "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin"])
+    pkg = next(out.glob("*.pkg"), None)
+    sys.path.insert(0, str(BACKEND))
+    import ps5_repair as _pr
+    ampr = _pr.examine(pkg).get("ampr") if pkg else None
+    r.check("ampr.index-matches-package", rc == 0 and ampr is not None and ampr.get("bad") == [],
+            "every indexed file is in the package with its size", f"rc={rc} bad={ampr and ampr.get('bad')} {log[-300:]}")
+    for d in (src, out):
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_ampr_index_kept_for_lz4_packs(r: Runner):
+    # a source already packed with LZ4 asset packs: the index lists the packed files, which are no
+    # loose files any more; rebuilding it from the folder dropped them, so the game lost its data
+    sys.path.insert(0, str(BACKEND)); sys.path.insert(0, str(BACKEND / "ampr_pack"))
+    import lz4_packs, ps5_repair as _pr
+    src = r.work / "ampr_lz4"; shutil.rmtree(src, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+    pj = src / "sce_sys" / "param.json"
+    pj.write_text(json.dumps({**json.loads(pj.read_text()), "applicationDrmType": "standard"}))
+    (src / "data").mkdir()
+    for i in range(4):
+        (src / "data" / f"asset{i}.bin").write_bytes((b"texture block %d " % i) * 200_000)
+    _uses = lz4_packs.uses_ampr
+    lz4_packs.uses_ampr = lambda _root: None      # the homebrew eboot imports no AMPR; the packs are what matters
+    try:
+        lz4_packs.pack_game(src, log=lambda *_a: None)
+    finally:
+        lz4_packs.uses_ampr = _uses
+    want = _pr.ampr_index_rows((src / "ampr_emu.index").read_bytes())
+    out = r.work / "ampr_lz4_out"; shutil.rmtree(out, ignore_errors=True); out.mkdir()
+    rc, log = r.run_cli([str(src), str(out), "--fpkg-build", str(src), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                         "--title-id", "PPSA99099", "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin"])
+    pkg = next(out.glob("*.pkg"), None)
+    got = {}
+    if pkg:
+        x = r.work / "ampr_lz4_x"; shutil.rmtree(x, ignore_errors=True)
+        mf = r.work / "ampr_lz4.txt"; mf.write_text("ampr_emu.index\n")
+        r.run_tool(["extract-inner", str(pkg), str(x), "--members", str(mf)])
+        got = _pr.ampr_index_rows((x / "ampr_emu.index").read_bytes())
+        shutil.rmtree(x, ignore_errors=True)
+    packed = [k for k in want if "/data/" in k]
+    r.check("ampr.lz4-index-kept", rc == 0 and packed and all(k in got for k in packed),
+            f"the {len(packed)} packed files stay in the index", f"rc={rc} lost {[k for k in packed if k not in got][:4]} {log[-300:]}")
+    for d in (src, out):
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def test_ampr_index_after_self_normalising(r: Runner):
     # a SELF from a dump whose version trailer starts a few bytes before the header says: the package
     # library moves it while packing and the file grows (4-12 bytes in real games); the index must say so
@@ -2186,6 +2246,8 @@ def main():
         ("dump leftovers left out",         test_dump_leftovers_left_out),
         ("completeness against the list",  test_completeness_against_the_original_list),
         ("ampr index without leftovers",    test_ampr_index_without_leftovers),
+        ("ampr index matches the package",  test_ampr_index_matches_the_package),
+        ("ampr index kept for LZ4 packs",   test_ampr_index_kept_for_lz4_packs),
         ("ampr index after SELF fixes",     test_ampr_index_after_self_normalising),
         ("big folder: image to .pkg",       test_big_folder_image_to_pkg),
         ("title id mismatch warns",         test_title_id_mismatch_warns),

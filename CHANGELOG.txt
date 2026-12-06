@@ -14,6 +14,22 @@ HISTORY
     the app version. A package built from a .pkg can then be told from one
     built from a folder or .ffpfsc later.
 
+PACKAGE TOOL
+
+  - A source that already holds LZ4 or zstd asset packs keeps its own
+    ampr_emu.index in the .pkg. Before, the index was rebuilt from the
+    folder for LZ4 packs, and the packed game files, which are no loose
+    files any more, dropped out of it: the AMPR runtime would not find
+    them. Verify PKGs did not notice.
+
+  - ampr_emu.index no longer lists the root entitlements.txt and
+    entitlement_key.dat, which the package library leaves out; Verify
+    PKGs reported them as missing.
+
+  - A loose ELF under fakelib/ or sce_module/ is fake-signed whatever its
+    file name, as the package library converts it anyway; the index then
+    records the size the package really holds.
+
 ────────────────────────────────────────────────────────────────────────
   v2.7.6
 ────────────────────────────────────────────────────────────────────────

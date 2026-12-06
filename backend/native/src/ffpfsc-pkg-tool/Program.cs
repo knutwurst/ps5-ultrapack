@@ -1998,7 +1998,12 @@ internal static partial class Program
                 }
 
                 // the AMPR emulator resolves APR ids via /app0/ampr_emu.index; signing changes sizes, so rebuild
-                if (amprIndex && File.Exists(Path.Combine(autoStage, "fakelib", "libSceAmpr.sprx")))
+                // LZ4 or zstd packs: the shipped index lists the packed files, which are no loose files any more
+                bool packedSource = File.Exists(Path.Combine(autoStage, "ampr_assets.index"))
+                                    || File.Exists(Path.Combine(autoStage, "ampr_zstd.index"));
+                if (amprIndex && packedSource && File.Exists(Path.Combine(autoStage, "fakelib", "libSceAmpr.sprx")))
+                    Console.Error.WriteLine("  [ampr] the source holds asset packs: its ampr_emu.index is kept as it is");
+                if (amprIndex && !packedSource && File.Exists(Path.Combine(autoStage, "fakelib", "libSceAmpr.sprx")))
                 {
                     // packed files carry the build TimeStamp as inode time (epoch unless set)
                     long pkgTime = (long)opts.TimeStamp.ToUniversalTime().Subtract(DateTime.UnixEpoch).TotalSeconds;
@@ -2510,7 +2515,10 @@ internal static partial class Program
             var name = Path.GetFileName(f);
             var ext = Path.GetExtension(f).ToLowerInvariant();
             if (FsJunk.PathHasJunk(Path.GetRelativePath(root, f))) continue;
-            if (name != "eboot.bin" && ext != ".elf" && ext != ".prx" && ext != ".sprx") continue;
+            var rel = Path.GetRelativePath(root, f).Replace('\\', '/');
+            // the package library turns every loose ELF under these folders into a SELF, whatever its name
+            bool libraryDir = rel.StartsWith("fakelib/", StringComparison.Ordinal) || rel.StartsWith("sce_module/", StringComparison.Ordinal);
+            if (name != "eboot.bin" && ext != ".elf" && ext != ".prx" && ext != ".sprx" && !libraryDir) continue;
             try
             {
                 using var fs = File.OpenRead(f);

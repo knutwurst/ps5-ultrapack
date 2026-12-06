@@ -166,7 +166,9 @@ internal static class AmprIndex
             // what LibProsperoPkg leaves out of every package must not be indexed either
             if (packageView && (lower.StartsWith("/app0/decrypted/", StringComparison.Ordinal)
                                 || lower.EndsWith(".gp4", StringComparison.Ordinal) || lower.EndsWith(".gp5", StringComparison.Ordinal)
-                                || lower == "/app0/sce_sys/ext_info.dat")) continue;
+                                || lower == "/app0/sce_sys/ext_info.dat"
+                                || lower == "/app0/entitlements.txt" || lower == "/app0/entitlement_key.dat"
+                                || lower == "/app0/decrypted")) continue;
             if (indexed.IndexOfAny(new[] { '\t', '\n', '\r' }) >= 0) continue;
             FileInfo fi;
             try
