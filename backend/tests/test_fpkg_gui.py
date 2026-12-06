@@ -322,17 +322,30 @@ try:
     _dl = S / "dl_drop"
     if _dl.exists(): shutil.rmtree(_dl)
     _dirs = []
-    for _n in ("Game One [PKG]", "Game Two [exFAT]"):
+    for _n in ("Game One [PKG]", "Game Two [PKG]"):
         (_dl / _n).mkdir(parents=True)
         shutil.copyfile(ZP, _dl / _n / f"{_n[:8].strip()}-Compressed.zip")
         _dirs.append(_dl / _n)
+    (_dl / "Game Three [ffpfsc]").mkdir()
+    shutil.copyfile(FF, _dl / "Game Three [ffpfsc]" / "PPSA99099.ffpfsc")
+    _dirs.append(_dl / "Game Three [ffpfsc]")
     ddl = m.JobDialog(app, init_sources=[str(d) for d in _dirs], init_to="pkg"); root.update()
     pump(lambda: ddl._kind == "parent" and not ddl._reading, 60)
     _src = [Path(x) for x in getattr(ddl, "_scanned", [])]
     ok("dialog.drop.download-folders-are-scanned",
-       len(_src) == 2 and all(x.suffix == ".zip" and x.parent in _dirs for x in _src),
+       len(_src) == 3 and all(x.is_file() and x.parent in _dirs for x in _src),
        f"kind={ddl._kind} sources={[str(x) for x in _src]}")
-    ddl.destroy(); root.update()
+    # and what Add queues: the archive or image, never the download folder as a game folder
+    ddl.out_var.set(str(OUT / "dropped")); root.update()
+    _before = list(app.queue)
+    n0 = len(app.queue); ddl._add(); settle()
+    _new = [x for x in app.queue if not any(x is b for b in _before)]
+    print(f"... drop add: before={len(_before)} after={len(app.queue)} kept_q={any(x is q for x in app.queue)}", file=sys.stderr, flush=True)
+    _srcs = [str(getattr(q, "archive_path", None) or q.path) for q in _new]
+    ok("dialog.drop.queued-the-files",
+       len(_new) == 3 and all(Path(x).is_file() and Path(x).parent in _dirs for x in _srcs),
+       f"queued={_srcs} errors={errors[-1:]}")
+    app.queue[:] = _before
     # format filter after a folder scan: counts per format, unticked formats don't become jobs
     _fd = S / "fmt_src"
     if _fd.exists(): shutil.rmtree(_fd)
