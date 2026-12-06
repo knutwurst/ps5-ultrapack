@@ -22,6 +22,11 @@ JOB DIALOG
     taken over from the old package. Before, a .pkg with nothing to
     change could only be rebuilt through Verify PKGs.
 
+  - Download folders dragged onto the window together are searched for
+    their sources like any folder. Before, each dropped folder was queued
+    as a game folder as it was, so a download folder holding only an
+    archive failed with "needs a content id and a title id".
+
 PACKAGE TOOL
 
   - A source that already holds LZ4 or zstd asset packs keeps its own

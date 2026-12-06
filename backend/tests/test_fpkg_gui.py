@@ -317,6 +317,22 @@ try:
         app.queue.remove(qi)
     m.save_settings({"in_place_output": False})
     shutil.rmtree(_ipd, ignore_errors=True)
+    # dropped download folders that each hold only an archive: the archives are the sources, never the
+    # folders (a folder without sce_sys was queued as a game folder and failed without a title id)
+    _dl = S / "dl_drop"
+    if _dl.exists(): shutil.rmtree(_dl)
+    _dirs = []
+    for _n in ("Game One [PKG]", "Game Two [exFAT]"):
+        (_dl / _n).mkdir(parents=True)
+        shutil.copyfile(ZP, _dl / _n / f"{_n[:8].strip()}-Compressed.zip")
+        _dirs.append(_dl / _n)
+    ddl = m.JobDialog(app, init_sources=[str(d) for d in _dirs], init_to="pkg"); root.update()
+    pump(lambda: ddl._kind == "parent" and not ddl._reading, 60)
+    _src = [Path(x) for x in getattr(ddl, "_scanned", [])]
+    ok("dialog.drop.download-folders-are-scanned",
+       len(_src) == 2 and all(x.suffix == ".zip" and x.parent in _dirs for x in _src),
+       f"kind={ddl._kind} sources={[str(x) for x in _src]}")
+    ddl.destroy(); root.update()
     # format filter after a folder scan: counts per format, unticked formats don't become jobs
     _fd = S / "fmt_src"
     if _fd.exists(): shutil.rmtree(_fd)

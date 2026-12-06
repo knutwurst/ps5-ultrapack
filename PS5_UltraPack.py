@@ -5844,6 +5844,9 @@ class JobDialog(EmbeddedDialog):
     def _cached_sources(self, p: Path):
         """cached per folder and mtime; None means _read_folder still has to run"""
         if self._dropped and self._dropped_root is not None and Path(p) == self._dropped_root:
+            # a dropped folder that is no game folder (a download folder with an archive) is read like any folder
+            if any(d.is_dir() and not is_game_folder(d) for d in self._dropped):
+                return None
             got = list(self._dropped)
             return got, self._loose_ps4(got), None
         try:
@@ -5870,8 +5873,21 @@ class JobDialog(EmbeddedDialog):
         def stop():
             return seq != self._read_seq or self._gone
 
+        dropped = list(self._dropped) if self._dropped and self._dropped_root is not None and p == self._dropped_root else None
+
         def work():
-            got = find_job_sources(p, progress=lambda n: box.__setitem__("n", n), stop=stop)
+            if dropped is not None:
+                # only what was dropped: a game folder or a file as it is, any other folder searched for its sources
+                got = []
+                for d in dropped:
+                    if stop():
+                        break
+                    if d.is_file() or is_game_folder(d):
+                        got.append(d)
+                    else:
+                        got += find_job_sources(d, progress=lambda n: box.__setitem__("n", len(got) + n), stop=stop)
+            else:
+                got = find_job_sources(p, progress=lambda n: box.__setitem__("n", n), stop=stop)
             ps4 = self._loose_ps4(got)
             # PS4 packages and nothing else: one PS4 source (see _is_ps4_source)
             line = self._ps4_detect_text(p) if got and len(ps4) == len(got) else None
@@ -5887,7 +5903,7 @@ class JobDialog(EmbeddedDialog):
                                                "Reading the folder… {n} sources so far"))
                 self.after(150, poll)
                 return
-            if key is not None:
+            if key is not None and dropped is None:      # a dropped set is no scan of the whole folder
                 self.__dict__.setdefault("_source_scan_cache", {})[key] = box["v"]
             self._reading = ""
             self._show_parent(p, *box["v"])
