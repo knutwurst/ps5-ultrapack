@@ -1097,6 +1097,7 @@ GERMAN: dict[str, str] = {
     "Skipped a source that is already in the queue: {names}.": "Quelle übersprungen, sie steht schon in der Warteschlange: {names}.",
     "Skipped {n} sources that are already in the queue: {names}.": "{n} Quellen übersprungen, sie stehen schon in der Warteschlange: {names}.",
     "After the job: {name}": "Nach dem Job: {name}",
+    "Could not prepare the job: {e}": "Der Job ließ sich nicht vorbereiten: {e}",
     "The source of {name} was kept for another job from it. That job is gone now. Do what was set for {name} now ({what})?":
         "Die Quelle von {name} blieb für einen weiteren Job daraus liegen. Dieser Job ist jetzt weg. Jetzt ausführen, was für {name} eingestellt war ({what})?",
     "Keep it": "Behalten",

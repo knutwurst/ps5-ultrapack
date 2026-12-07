@@ -2230,6 +2230,32 @@ try:
         app._space_gate, app._batch_auto_start, app._check_existing_outputs = _real_gate, _real_auto, _real_ex
         app._batch_running = False; app._active_item = None; app.queue[:] = _real_q2; app.update_queue_box()
     ok("start.first-job-too-big-skips-and-goes-on", _st == ("Skipped", True, True), str(_st))
+    # 2026-12-07: "Error -3 while decompressing data" while the command was put together stopped the queue
+    _sf = [m.GameItem.from_chain(HBT, to="pkg", output_path=str(OUT / "job")) for _ in range(2)]
+    _real_bc, _real_auto2, _real_ex2, _real_gate2 = app.build_command, app._batch_auto_start, \
+        app._check_existing_outputs, app._space_gate
+    _real_q3 = list(app.queue); _advanced2 = []
+    import zlib as _zl
+
+    def _bc(it):
+        raise _zl.error("Error -3 while decompressing data: incorrect header check")
+    app.build_command = _bc
+    app._batch_auto_start = lambda: _advanced2.append(1)
+    app._check_existing_outputs = lambda: True
+    app._space_gate = lambda it, od: "proceed"
+    try:
+        app.queue[:] = _sf; app._batch_running = False
+        app.start(); pump(lambda: _advanced2, timeout=5.0)
+        _sf0 = _sf[0]
+        _st2 = (_sf0.status, bool(_advanced2), (_sf0.status_note or "")[:40], "decompressing" in (_sf0.error_detail or ""),
+                "Traceback" in m.RAW_LOG_FILE.read_text(encoding="utf-8", errors="replace"))
+    finally:
+        app.build_command, app._batch_auto_start, app._check_existing_outputs, app._space_gate = \
+            _real_bc, _real_auto2, _real_ex2, _real_gate2
+        app._batch_running = False; app._active_item = None; app.queue[:] = _real_q3; app.update_queue_box()
+    ok("start.job-that-cannot-be-prepared-fails-and-goes-on",
+       _st2[0] == "Failed" and _st2[1] and _st2[2].startswith("Could not prepare the job") and _st2[3] and _st2[4],
+       str(_st2))
     # the status bar shows the drives of the job at hand, an unplugged one as not connected
     _sj = m.GameItem.from_chain(HBT, to="ffpfsc")
     _sj.output_path = Path("/Volumes/__ultrapack_no_drive__/out") if sys.platform != "win32" else Path("Q:\\out")

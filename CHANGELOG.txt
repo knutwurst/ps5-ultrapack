@@ -28,6 +28,12 @@ QUEUE
     finished job now (Delete, Trash or Move). Before, the source just
     stayed.
 
+  - A job whose command cannot be put together fails with its reason and
+    the queue goes on with the next job. Before, a message box came up,
+    the job stayed "Queued" and the whole queue stopped. The traceback
+    goes to raw_tool_output.log and onto the job, and the unpacked copy
+    stays for Retry.
+
 ARCHIVES
 
   - A failed unpack keeps its reason on the job. It only went to the log,

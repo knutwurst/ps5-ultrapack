@@ -16865,11 +16865,7 @@ class App:
         try:
             cmd, cwd, out_dir, temp_dir = self.build_command(item)
         except Exception as e:
-            self.log("ERROR", f"Auto-advance build_command failed: {e}")
-            self._batch_running = False
-            self.start_btn.configure(state="normal")
-            self.cancel_btn.configure(state="disabled")
-            self._update_batch_counter()
+            self._job_setup_failed(item, e)
             return
         item.status = "Running"
         item.status_note = ""
@@ -17443,6 +17439,35 @@ class App:
                     if it in self.queue and getattr(it, "status", "") in ("Failed", "Skipped", "Cancelled")]
             QueueReportWindow(self.root, done, total, left, retry=self._retry_failed)
 
+    def _job_setup_failed(self, item, e: Exception) -> None:
+        """the job's command could not be put together: the job fails with its reason and the traceback
+        (raw_tool_output.log), its unpack stays for Retry, and the queue goes on with the next job"""
+        import traceback
+        tb = "".join(traceback.format_exception(type(e), e, e.__traceback__))
+        name = getattr(item, "display_name", None) or item.name
+        reason = tr("Could not prepare the job: {e}", e=e)
+        try:
+            with open(RAW_LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {name}: {reason}\n{tb}")
+        except OSError:
+            pass
+        self.log("ERROR", f"{name}: {reason}")
+        item.error_detail = f"{reason}\n\n{tb}"
+        self._ensure_batch_started()                # the jobs after this one still run
+        self._retire_failed(item, "Failed", reason)
+        self._batch_failed += 1
+        self._update_batch_counter()
+        self.update_queue_box()
+        if self._has_pending():
+            self.root.after(600, self._batch_auto_start)
+        else:
+            self._batch_running = False
+            self.pending_start = False
+            self.start_btn.configure(state="normal")
+            self.cancel_btn.configure(state="disabled")
+            self.status_update("Ready", reason, "Ready", 0, 0, "00:00", " - ", " - ")
+            self._queue_finished()
+
     def _ensure_batch_started(self):
         """only for a fresh run, safe to call twice"""
         if not self._batch_running:
@@ -17625,7 +17650,7 @@ class App:
         try:
             cmd, cwd, out_dir, temp_dir = self.build_command(item)
         except Exception as e:
-            messagebox.showerror("Cannot start", str(e))
+            self._job_setup_failed(item, e)
             return
 
         # Stale temp data warning
