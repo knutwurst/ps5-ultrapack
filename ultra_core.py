@@ -76,6 +76,7 @@ RAW_LOG_FILE = APP_DIR / "raw_tool_output.log"
 FINAL_REPORT_FILE = APP_DIR / "last_result_report.txt"
 HISTORY_FILE = APP_DIR / "history.json"
 SETTINGS_FILE = APP_DIR / "settings.json"
+UI_STALL_LOG = APP_DIR / "ui_stalls.log"
 
 TITLE_RE = re.compile(r"\b(PPSA\d{5}|CUSA\d{5})\b", re.I)
 PROGRESS_RE = re.compile(r"\[(?P<bar>[#\-]{4,})\]\s*(?P<pct>\d{1,3})%\s*(?P<label>.*)", re.I)
@@ -254,7 +255,7 @@ def _is_mount_point_name(p: Path) -> bool:
 def _existing_ancestor(path: Path) -> Path:
     """nearest existing folder at or above path, so a folder not made yet still has a drive"""
     target = Path(path)
-    while not target.exists() and target != target.parent:
+    while not quick_exists(target) and target != target.parent:
         if _is_mount_point_name(target):
             break  # unplugged drive: don't fall back to the startup disk
         target = target.parent
@@ -359,11 +360,131 @@ class quick_free_space:
         return False
 
 
+# the same drive held one plain stat for over 20 s (2026-12-07), so in quick mode a stat comes
+# from a cache too; a path not seen yet gets 0.1 s once, then FreeSpacePending
+_STAT_TTL = 5.0
+_STAT_WAIT = 0.1
+_stat_cache: dict = {}            # path -> (time looked at, os.stat_result or None when missing)
+_stat_busy: dict = {}             # path -> Event set once the worker has an answer
+
+
+def _measure_stat(key: str):
+    try:
+        st = os.stat(key)
+    except (OSError, ValueError):
+        st = None
+    with _free_lock:
+        if len(_stat_cache) > 20000:
+            _stat_cache.clear()
+        _stat_cache[key] = (time.monotonic(), st)
+        ev = _stat_busy.pop(key, None)
+    if ev is not None:
+        ev.set()
+    return st
+
+
+def quick_stat(path):
+    """os.stat, None when the path is missing; inside quick_free_space() it never waits on a drive"""
+    key = os.fspath(path)
+    if not getattr(_free_quick, "on", False):
+        try:
+            return os.stat(key)
+        except (OSError, ValueError):
+            return None
+    with _free_lock:
+        hit = _stat_cache.get(key)
+        ev = _stat_busy.get(key)
+        start = ev is None and (hit is None or time.monotonic() - hit[0] > _STAT_TTL)
+        if start:
+            ev = _stat_busy[key] = threading.Event()
+    if start:
+        threading.Thread(target=_measure_stat, args=(key,), daemon=True).start()
+    if hit is not None:
+        return hit[1]
+    if start and ev.wait(_STAT_WAIT):      # a drive that is already slow to answer is not waited on again
+        with _free_lock:
+            return _stat_cache[key][1]
+    raise FreeSpacePending(key)
+
+
+def quick_mode() -> bool:
+    """inside quick_free_space(): the caller is the window and must not wait on a drive"""
+    return bool(getattr(_free_quick, "on", False))
+
+
+def quick_exists(path) -> bool:
+    return quick_stat(path) is not None
+
+
+def quick_is_dir(path) -> bool:
+    st = quick_stat(path)
+    return st is not None and stat.S_ISDIR(st.st_mode)
+
+
+def quick_is_file(path) -> bool:
+    st = quick_stat(path)
+    return st is not None and stat.S_ISREG(st.st_mode)
+
+
+class UiWatchdog:
+    """notes where the window's thread hangs: the poll loop beats, a worker looks twice a second
+    and writes the stack of a beat that is overdue to ui_stalls.log (Diagnostics takes it along)"""
+
+    def __init__(self, path=None, threshold: float = 2.0, keep: int = 256 << 10):
+        self.path = Path(path) if path else UI_STALL_LOG
+        self.threshold, self.keep = threshold, keep
+        self.beat = time.monotonic()
+        self.main_id = threading.main_thread().ident
+        self.logged = False
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True, name="ui-watchdog").start()
+        return self
+
+    def tick(self) -> None:
+        now = time.monotonic()
+        if self.logged:
+            self.logged = False
+            self._write(f"  answered again after {now - self.beat:.1f} s\n\n")
+        self.beat = now
+
+    def check(self) -> bool:
+        """one look; True when it wrote a stall"""
+        stalled = time.monotonic() - self.beat
+        if stalled < self.threshold or self.logged:
+            return False
+        self.logged = True
+        import traceback
+        frame = sys._current_frames().get(self.main_id)
+        stack = "".join(traceback.format_stack(frame)) if frame is not None else "  (no stack)\n"
+        self._write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} the window did not answer for {stalled:.1f} s, here:\n{stack}")
+        return True
+
+    def _run(self) -> None:
+        while True:
+            time.sleep(0.5)
+            try:
+                self.check()
+            except Exception:
+                pass
+
+    def _write(self, text: str) -> None:
+        try:
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(text)
+            if self.path.stat().st_size > self.keep:
+                self.path.write_bytes(self.path.read_bytes()[-(self.keep // 2):])
+        except OSError:
+            pass
+
+
 def get_free_space(path: Path) -> int:
     if is_ram_temp(path):
         return ram_temp_free()
     try:
         key = str(_existing_ancestor(path))
+    except FreeSpacePending:
+        raise
     except Exception:
         return 0
     if not getattr(_free_quick, "on", False):
@@ -389,10 +510,9 @@ def get_total_space(path: Path) -> int:
 
 def same_drive(path_a: Path, path_b: Path) -> bool:
     a, b = _existing_ancestor(Path(path_a)), _existing_ancestor(Path(path_b))
-    try:
-        return os.stat(a).st_dev == os.stat(b).st_dev
-    except OSError:
-        pass
+    sa, sb = quick_stat(a), quick_stat(b)
+    if sa is not None and sb is not None:
+        return sa.st_dev == sb.st_dev
     if os.name == "nt":
         da, db = Path(os.path.abspath(a)).drive.lower(), Path(os.path.abspath(b)).drive.lower()
         return bool(da) and da == db
@@ -468,11 +588,13 @@ def _item_is_single_pass(item) -> bool:
             return (getattr(item, "chain_to", None) in ("ffpfs", "ffpfsc")
                     and not chain_needs_unpack(item)
                     and not getattr(item, "archive_path", None)
-                    and Path(getattr(item, "path", "") or "").is_file())
+                    and quick_is_file(Path(getattr(item, "path", "") or "")))
         return (getattr(item, "operation", "pack") == "pack"
                 and getattr(item, "source_kind", "") == "inplace"
                 and not getattr(item, "archive_path", None)
-                and Path(getattr(item, "path", "") or "").is_file())
+                and quick_is_file(Path(getattr(item, "path", "") or "")))
+    except FreeSpacePending:
+        raise
     except Exception:
         return False
 
@@ -750,7 +872,7 @@ def chain_source_kind(item) -> str:
     p = Path(str(getattr(item, "path", "") or ""))
     if not str(p):
         return "file"
-    if p.is_dir():
+    if quick_is_dir(p):
         return "folder"
     suf = p.suffix.lower()
     return {".exfat": "exfat", ".ffpkg": "ffpkg", ".ffpfs": "ffpfs",
@@ -791,13 +913,20 @@ def source_label(item) -> str:
     if not raw:                          # Path("") would be ".", the working folder
         return "Folder"
     p = Path(raw)
-    # os.path answers False when macOS denies access; Path.is_dir() raises then and the queue stops drawing
-    if os.path.isdir(p):
-        return "Folder"
+    # quick_* answer False when macOS denies access; Path.is_dir() raises then and the queue stops drawing
+    try:
+        if quick_is_dir(p):
+            return "Folder"
+    except FreeSpacePending:          # a busy drive: the name tells
+        return _CONTAINER_LABELS.get(p.suffix.lower(), "Folder")
     label = _CONTAINER_LABELS.get(p.suffix.lower())
     if label:
         return label
-    if os.path.isfile(p) and p.suffix and " " not in p.suffix and len(p.suffix) <= 8:
+    try:
+        is_file = quick_is_file(p)
+    except FreeSpacePending:
+        is_file = False
+    if is_file and p.suffix and " " not in p.suffix and len(p.suffix) <= 8:
         return p.suffix.lower()
     return "Folder"
 
@@ -952,10 +1081,10 @@ def _drive_can_clone(path: Path) -> bool:
     if sys.platform != "darwin":
         return False
     target = _existing_ancestor(Path(path))
-    try:
-        dev = os.stat(target).st_dev
-    except OSError:
+    st = quick_stat(target)
+    if st is None:
         return False
+    dev = st.st_dev
     if dev in _CLONE_CACHE:
         return _CLONE_CACHE[dev]
     can = False
@@ -1028,7 +1157,9 @@ def _space_needs(item, temp_dir: Path, out_dir: Path) -> list[tuple[str, Path, i
     if getattr(item, "operation", "pack") == "copy":
         try:
             src = Path(str(getattr(item, "path", "") or ""))
-            src_dir = src.parent if src.exists() else None
+            src_dir = src.parent if quick_exists(src) else None
+        except FreeSpacePending:
+            raise
         except Exception:
             src_dir = None
         if getattr(item, "archive_path", None) and not getattr(item, "path", None):
@@ -1036,7 +1167,7 @@ def _space_needs(item, temp_dir: Path, out_dir: Path) -> list[tuple[str, Path, i
             return [("Output drive (archive unpacked)", out_dir, int(size * 1.02))]
         if src_dir is not None and same_drive(src_dir, out_dir):
             # a move is a rename; a file clones on APFS (folders never do), else it gets written again
-            if _copy_moves(item) or (src.is_file() and _drive_can_clone(out_dir)):
+            if _copy_moves(item) or (quick_is_file(src) and _drive_can_clone(out_dir)):
                 return []
             return [("Output drive (copy on the same drive)", out_dir, int(size * 1.02))]
         # Streamed through a .copy-tmp then os.replace (no doubling); 1.02x slack.
@@ -1166,10 +1297,27 @@ _DRIVE_TYPE_CACHE: dict = {}
 
 def _drive_cache_key(path: Path):
     try:
-        t = path if path.exists() else path.parent
-        return os.stat(str(t)).st_dev
+        t = path if quick_exists(path) else path.parent
+        st = quick_stat(t)
+        return st.st_dev if st is not None else str(path)
+    except FreeSpacePending:
+        raise
     except Exception:
         return str(path)
+
+
+_drive_type_busy: set = set()
+
+
+def _probe_drive_type_bg(path: Path, key) -> None:
+    try:
+        dt = _probe_drive_type(path)
+        if dt != "Unknown":
+            _DRIVE_TYPE_CACHE[key] = dt
+    except Exception:
+        pass
+    finally:
+        _drive_type_busy.discard(key)
 
 
 def get_drive_type(path: Path) -> str:
@@ -1179,6 +1327,11 @@ def get_drive_type(path: Path) -> str:
     key = _drive_cache_key(path)
     if key in _DRIVE_TYPE_CACHE:
         return _DRIVE_TYPE_CACHE[key]
+    if getattr(_free_quick, "on", False):      # the window asks: probe on a worker, answer later
+        if key not in _drive_type_busy:
+            _drive_type_busy.add(key)
+            threading.Thread(target=_probe_drive_type_bg, args=(Path(path), key), daemon=True).start()
+        raise FreeSpacePending(str(path))
     dt = _probe_drive_type(path)
     # never cache 'Unknown': a busy or freshly mounted drive would stay mislabelled all session
     if dt != "Unknown":
@@ -1190,7 +1343,10 @@ def drive_type_cached(path: Path) -> str:
     """never shells out, safe on the UI thread"""
     if is_ram_temp(path):
         return "SSD"
-    return _DRIVE_TYPE_CACHE.get(_drive_cache_key(path), "Unknown")
+    try:
+        return _DRIVE_TYPE_CACHE.get(_drive_cache_key(path), "Unknown")
+    except FreeSpacePending:
+        return "Unknown"
 
 
 def temp_drive_label(path: Path) -> str:
@@ -4817,6 +4973,13 @@ __all__ = [
     "humanize_eta",
     "get_free_space",
     "quick_free_space",
+    "quick_stat",
+    "quick_mode",
+    "UiWatchdog",
+    "UI_STALL_LOG",
+    "quick_exists",
+    "quick_is_dir",
+    "quick_is_file",
     "FreeSpacePending",
     "ram_temp_gb",
     "ram_temp_root",

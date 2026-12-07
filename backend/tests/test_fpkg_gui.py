@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2024-2026 Knutwurst, https://github.com/knutwurst/ps5-ultrapack
 # Additional terms under section 7 of the GPL apply, see the NOTICE file.
-import sys, os, importlib.util, traceback, argparse, shutil, subprocess, tempfile, time, zipfile, json, re, types
+import sys, os, threading, importlib.util, traceback, argparse, shutil, subprocess, tempfile, time, zipfile, json, re, types
 from pathlib import Path
 import tkinter as tk
 import faulthandler, signal
@@ -1714,6 +1714,25 @@ try:
     app.queue[:] = [_j1]
     _wc = _fake_worker(_outf); _wc._is_copy = True
     ok("after.copy-that-moved-keeps", app._after_job_plan(_j1, _wc)[0] == "keep", "")
+    # the copy moved the source itself: its download folder goes once it is empty, the add folder stays
+    _mv_root = S / "after_src" / "Convert"
+    _mv_rel = _mv_root / "Game [PPSA00001] [PKG]"; _mv_rel.mkdir(parents=True, exist_ok=True)
+    _mv_pkg = _mv_rel / "Game.pkg"; shutil.copy2(next((S / "c1_pkg").glob("*.pkg")), _mv_pkg)
+    _mv_busy = _mv_root / "Other [PKG]"; _mv_busy.mkdir(exist_ok=True)
+    _mv_pkg2 = _mv_busy / "Other.pkg"; shutil.copy2(_mv_pkg, _mv_pkg2); (_mv_busy / "readme.nfo").write_text("x")
+    _jm, _jm2 = m.GameItem(_mv_pkg), m.GameItem(_mv_pkg2)
+    for _j in (_jm, _jm2):
+        _j.operation = "copy"; _j.after_source = "delete"; _j.status = "Done"; _j.source_root = str(_mv_root)
+    app.queue[:] = [_jm, _jm2]
+    _mv_pkg.unlink(); _mv_pkg2.unlink()            # what --copy-mode move did
+    (_mv_rel / ".DS_Store").write_bytes(b"x")
+    _then = []
+    app._run_after_job(_jm, _wc, lambda: _then.append(1))
+    app._run_after_job(_jm2, _wc, lambda: _then.append(2))
+    pump(lambda: not _mv_rel.exists(), 10)
+    ok("after.moved-copy-removes-empty-folder", _then == [1, 2] and not _mv_rel.exists() and _mv_root.is_dir()
+       and _mv_busy.is_dir(), f"then {_then}, rel {_mv_rel.exists()}, root {_mv_root.is_dir()}, other {_mv_busy.is_dir()}")
+    app.queue[:] = [_j1]
     _jt = m.GameItem.from_chain(_g1, to="ffpfsc"); _jt.after_source = "trash"
     ok("after.copy-then-trash", app._after_job_plan(_jt, _wc)[0] == "trash"
        and app._after_job_plan(_jt, _wc)[3] is None, str(app._after_job_plan(_jt, _wc)))
@@ -4165,6 +4184,58 @@ try:
         close_toplevels()
         app.queue[:] = []
         app.update_queue_box()
+
+    # a busy drive (2026-12-07: one stat took over 20 s) must not hold up the window: every look at
+    # the slow folder below takes 3 s, the card, the queue and the poll loop still answer at once
+    _slow = S / "slow_drive"; _slow.mkdir(exist_ok=True)
+    _sg = _slow / "Game [PPSA00001]"; shutil.copytree(HBT, _sg, dirs_exist_ok=True)
+    _sp = _slow / "Game.pkg"; shutil.copy2(next((S / "c1_pkg").glob("*.pkg")), _sp)
+    _sa, _sb = m.GameItem(_sg), m.GameItem(_sp)
+    _sb.operation = "copy"; _sb.output_path = str(_slow / "out")
+    _q0s, _t0s, _o0s = app.queue[:], app.temp_var.get(), app.output_var.get()
+    _real_stat, _real_isdir = os.stat, os.path.isdir
+
+    _mt_calls = {}                            # where the window's thread looked at the slow drive
+
+    def _slow_stat(p, *a, **k):
+        if str(os.fspath(p) if not isinstance(p, int) else "").startswith(str(_slow)):
+            if threading.current_thread() is threading.main_thread():
+                _fr = [f for f in traceback.extract_stack()[:-1]
+                       if "test_fpkg_gui" not in f.filename and "/lib/python3" not in f.filename][-5:]
+                _key = " <- ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(_fr))
+                _mt_calls[_key] = _mt_calls.get(_key, 0) + 1
+            time.sleep(3)
+        return _real_stat(p, *a, **k)
+    _times = {}
+
+    def _timed(name, fn):
+        t = time.monotonic(); fn(); _times[name] = round(time.monotonic() - t, 2)
+    try:
+        app.queue[:] = [_sa, _sb]; app.temp_var.set(str(_slow / "temp")); app.output_var.set(str(_slow / "out"))
+        os.stat = _slow_stat
+        with m.ultra_core._free_lock:
+            m.ultra_core._stat_cache.clear(); m.ultra_core._free_cache.clear()
+        for _it in (_sa, _sb):
+            _timed(f"queue {_it.name}", lambda: app.update_queue_box(select_item=_it))
+            _timed(f"card {_it.name}", lambda: app._fill_job_card(_it))
+        app._batch_running, app._active_item, _sb.status = True, _sb, "Running"
+        app._inspector_open = True
+        for _n in range(10):
+            _timed(f"poll {_n}", app._poll_inner)
+        _worst = max(_times.values())
+        for _k, _v in _mt_calls.items():
+            print(f"    main-thread look x{_v}: {_k}", file=sys.stderr, flush=True)
+        ok("busy-drive.window-never-waits", _worst < 1.5 * SLOW and not _mt_calls,
+           f"slowest {_worst} s: {_times}; main-thread looks: {_mt_calls}")
+        os.stat = _real_stat
+        pump(lambda: not m.ultra_core._stat_busy, 15)
+        app._fill_job_card(_sb); root.update()
+        ok("busy-drive.card-fills-in-later", app.card_title_var.get() and ".pkg" in " ".join(app._job_recipe(_sb, detail=True)),
+           f"{app.card_title_var.get()!r} {app._job_recipe(_sb, detail=True)}")
+    finally:
+        os.stat = _real_stat
+        app._batch_running, app._active_item = False, None
+        app.queue[:] = _q0s; app.temp_var.set(_t0s); app.output_var.set(_o0s); app.update_queue_box()
 except Exception:
     traceback.print_exc()  # full trace to stderr, the summary keeps one line
     res.append(("driver", False, traceback.format_exc()))

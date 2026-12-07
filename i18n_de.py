@@ -290,6 +290,7 @@ GERMAN: dict[str, str] = {
     "Retail fixes": "Retail-Korrekturen",
     "Rebuild PlayGo": "PlayGo neu bauen",
     "Rebuild": "Neu bauen",
+    "Reading the source…": "Quelle wird gelesen…",
     "memory settings (kernel) that an older UltraPack copied in from another game; the game has none of its own, a rebuild takes them out": "Speicher-Einstellungen (kernel), die eine ältere UltraPack-Version von einem anderen Spiel übernommen hat; das Spiel hat keine eigenen, ein Neubau entfernt sie",
     "build the package again with today's fixes instead of copying it": "das Paket mit den heutigen Korrekturen neu bauen, statt es zu kopieren",
     "same format and no changes: copied as it is; tick Rebuild to build it again": "gleiches Format und keine Änderungen: wird unverändert kopiert; für einen Neubau Neu bauen anhaken",

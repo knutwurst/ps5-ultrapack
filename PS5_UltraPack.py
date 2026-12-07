@@ -2016,6 +2016,8 @@ def export_diagnostic_zip(last_cmd: str = "", extra_info: str = "", job=None) ->
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             if RAW_LOG_FILE.exists():
                 zf.write(RAW_LOG_FILE, "raw.log")
+            if UI_STALL_LOG.exists():
+                zf.write(UI_STALL_LOG, "ui_stalls.log")
             if SETTINGS_FILE.exists():
                 # Never the raw file: it holds the saved archive passwords in plain text.
                 try:
@@ -8862,6 +8864,7 @@ class App:
         self._setup()
         self._build()
         self._restore_queue()  # needs the listbox from _build()
+        self._ui_watchdog = UiWatchdog().start()
         self._poll()
         self._start_keep_awake()
 
@@ -9993,7 +9996,8 @@ class App:
 
     def _job_recipe_parts(self, item) -> list[str]:
         op = getattr(item, "operation", "pack")
-        src = source_label(item)
+        with quick_free_space():
+            src = source_label(item)
         if op == "ps4-keystone":
             n = len([u for u in (getattr(item, "ps4_rebind", "") or "").splitlines() if u.strip()])
             parts = (([tr("Keystone")] if getattr(item, "ps4_keystone", None) else [])
@@ -11267,9 +11271,11 @@ class App:
                 continue
             d = Path(raw)
             try:
-                if i > 0 and not d.is_dir():
+                if i > 0 and not quick_is_dir(d):
                     continue   # skip a missing EXTRA pool dir (unplugged drive, typo)
                 dev = _drive_cache_key(d)
+            except FreeSpacePending:
+                raise
             except Exception:
                 continue
             if dev in seen:
@@ -11413,6 +11419,8 @@ class App:
             except Exception:
                 pass
             return dt == "SSD"
+        except FreeSpacePending:
+            raise
         except Exception:
             return False
 
@@ -11504,8 +11512,10 @@ class App:
             item._image_only_on_temp = False
             item._extract_on_pool = False
         try:
-            probe_out = out_dir if out_dir.exists() else out_dir.parent
+            probe_out = out_dir if quick_exists(out_dir) else out_dir.parent
             out_is_source = bool(archive) and same_drive(probe_out, archive.parent)
+        except FreeSpacePending:
+            raise
         except Exception:
             probe_out, out_is_source = out_dir, False
 
@@ -11584,6 +11594,8 @@ class App:
                 if dt == "Unknown":
                     dt = get_drive_type(Path(d))
                 return dt == "SSD"
+            except FreeSpacePending:
+                raise
             except Exception:
                 return False
 
@@ -12681,6 +12693,28 @@ class App:
         return bool(self.auto_organize_var.get()) if v is None else bool(v)
 
     def _game_identity(self, item) -> dict | None:
+        """the window reads it once per source on a worker and fills in later; a job start reads it now"""
+        if not quick_mode():
+            return self._game_identity_now(item)
+        key = (str(getattr(item, "path", "") or ""), str(getattr(item, "archive_path", "") or ""))
+        hit = item.__dict__.get("_ident_quick")
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        if item.__dict__.get("_ident_busy") != key:
+            item._ident_busy = key
+
+            def _read(it=item, k=key):
+                try:
+                    v = self._game_identity_now(it)
+                except Exception:
+                    v = None
+                it._ident_quick = (k, v)
+                it._ident_busy = None
+                self._names_dirty = True          # the poll draws the queue and the preview again
+            threading.Thread(target=_read, daemon=True).start()
+        raise FreeSpacePending(key[0])
+
+    def _game_identity_now(self, item) -> dict | None:
         """title, title id and version from the source's param.json, nothing gets unpacked"""
         cached = getattr(item, "_identity", None)
         if cached:
@@ -12822,12 +12856,19 @@ class App:
         if f is not None:
             return f
         art = getattr(item, "artwork", None)
-        if art and Path(str(art)).is_file():
-            key = art_source_key(item)
-            if store_art(key, art):
-                item.art_key = key
-                return art_cache_file(key)
-            return art
+        if art and not item.__dict__.get("_art_busy"):
+            # the copy reads the source drive: a worker does it, the poll shows the cover after
+            item._art_busy = True
+
+            def _store(it=item, a=str(art)):
+                try:
+                    key = art_source_key(it)
+                    if os.path.isfile(a) and store_art(key, a):
+                        it.art_key = key
+                        self._names_dirty = True
+                except Exception:
+                    pass
+            threading.Thread(target=_store, daemon=True).start()
         return None
 
     def _fetch_art(self, item, passwords=None) -> bool:
@@ -14062,18 +14103,37 @@ class App:
         self.update_command_preview()
         self._fill_job_card(item)
 
+    def _card_version(self, item) -> str:
+        """the source's version, read once on a worker: a busy drive must not hold up the window"""
+        src = str(getattr(item, "path", None) or "")
+        hit = getattr(item, "_card_ver", None)
+        if not src or (hit is not None and hit[0] == src):
+            return hit[1] if hit else ""
+        if getattr(item, "_card_ver_busy", "") != src:
+            item._card_ver_busy = src
+
+            def _read(it=item, p=src):
+                try:
+                    v = guess_game_version(Path(p)) if os.path.exists(p) else ""
+                except Exception:
+                    v = ""
+                it._card_ver = (p, v)
+                it._card_ver_busy = ""
+                if v:
+                    self._names_dirty = True      # the poll fills the card again
+            threading.Thread(target=_read, daemon=True).start()
+        return ""
+
     def _fill_job_card(self, item):
+        with quick_free_space():
+            self._fill_job_card_now(item)
+
+    def _fill_job_card_now(self, item):
         try:
             self._card_show(True)
             disp = getattr(item, "display_name", None) or item.name
             self.card_title_var.set(str(disp))
-            ver = ""
-            try:
-                src = getattr(item, "path", None)
-                if src and Path(str(src)).exists():
-                    ver = guess_game_version(Path(str(src)))
-            except Exception:
-                ver = ""
+            ver = self._card_version(item)
             size_txt = (tr("~{size} unpacked", size=format_size(item.extracted_size)) if shows_extracted_size(item)
                         else format_size(getattr(item, "size", 0) or 0))
             files = getattr(item, "files", 0) or 0
@@ -14097,6 +14157,10 @@ class App:
             pass
 
     def _fill_card_info(self, item):
+        with quick_free_space():
+            self._fill_card_info_now(item)
+
+    def _fill_card_info_now(self, item):
         self._sync_retry_btn(item)
         rows = getattr(self, "_card_info_rows", None)
         if not rows or item is None:
@@ -14204,8 +14268,11 @@ class App:
             info["Drives"] = (tr("unpacks and writes on {v} ({out_dir})", v=_drive_name(out_dir), out_dir=out_dir) if arc
                               else tr("writes to {v} ({out_dir})", v=_drive_name(out_dir), out_dir=out_dir))
         elif out_dir and getattr(item, "operation", "") in ("chain", "pack", "fpkg-build", "patch"):
-            # the router's pick, not the temp setting
-            plan = self._planned(item)
+            # the router's pick, not the temp setting; a drive that has not answered yet: the job as set
+            try:
+                plan = self._planned(item)
+            except FreeSpacePending:
+                plan = item
             bits = []
             root = getattr(plan, "_build_root", None)
             if getattr(item, "archive_path", None) and not getattr(item, "path", None) and root:
@@ -14385,7 +14452,11 @@ class App:
                 cmd.append("--unpack")
         elif item:
             try:
-                cmd, _, _, _ = self.build_command(item)
+                with quick_free_space():
+                    cmd, _, _, _ = self.build_command(item)
+            except FreeSpacePending:
+                self.command_label.configure(text=tr("Reading the source…"))
+                return
             except Exception:
                 self.command_label.configure(text="Select output and temp folder to preview command.")
                 return
@@ -14400,9 +14471,11 @@ class App:
         # full library name, not just the title id: two jobs with one title id would overwrite each other
         op = getattr(item, "operation", "pack")
         # .ffpfs only for folders and .ffpfs sources, disk images always end up compressed
+        _ip = Path(getattr(item, "path", "") or "")
         try:
-            _ip = Path(getattr(item, "path", "") or "")
-            src_pfs_family = _ip.is_dir() or _ip.suffix.lower() == ".ffpfs"
+            src_pfs_family = quick_is_dir(_ip) or _ip.suffix.lower() == ".ffpfs"
+        except FreeSpacePending:          # preview only; a real start looks at the drive
+            src_pfs_family = not _ip.suffix or _ip.suffix.lower() == ".ffpfs"
         except Exception:
             src_pfs_family = False
         _comp = getattr(item, "output_compressed", None)
@@ -16675,10 +16748,14 @@ class App:
         if getattr(item, "replace_source", False):
             return aj.KEEP, [], None, None          # the new package took the source's place: nothing else goes
         if getattr(item, "operation", "") in ("fake-sign", "copy", "ps4-keystone") and not ps4:
+            if getattr(item, "operation", "") == "copy" and act == aj.DELETE:
+                item._after_moved_away = True       # --copy-mode move took the source along
             return aj.KEEP, [], None, None          # these work on the source themselves
         if ps4 and act == aj.DELETE and not getattr(item, "origin_archive", None):
+            item._after_moved_away = True
             return aj.KEEP, [], None, None          # the packages were moved (see _ps4_copy_mode)
         if getattr(worker, "_is_copy", False) and act == aj.DELETE and not ps4:
+            item._after_moved_away = True
             return aj.KEEP, [], None, None          # the copy already moved it (--copy-mode move)
         dest = (getattr(item, "after_move_to", None) or None) if act == aj.MOVE else None
         if act == aj.MOVE and not dest:
@@ -16756,6 +16833,22 @@ class App:
             return None
         return folder
 
+    def _prune_moved_source(self, item) -> None:
+        """the job moved its source itself: the folder it came from goes once nothing is left in it"""
+        aj = _after_job_module()
+        gone_srcs = [p for p in self._after_game_sources(item)]
+        keep_dirs = self._after_protected(item)
+
+        def work():
+            try:
+                left = {Path(p).parent for p in gone_srcs if not os.path.exists(p)}
+                gone = aj.prune_empty_dirs(left, keep_dirs)
+                if gone:
+                    self.log("INFO", "Removed empty folder(s): " + ", ".join(str(g) for g in gone) + ".")
+            except Exception as e:
+                self.log("WARN", f"After the job: could not remove the empty source folder: {e}")
+        threading.Thread(target=work, daemon=True).start()     # the drive may be busy: never on the window
+
     def _run_after_job(self, item, worker, then) -> None:
         """a move across drives runs on a worker, the queue waits so they don't share the drive"""
         aj = _after_job_module()
@@ -16765,6 +16858,8 @@ class App:
             act, srcs, dest, why = "error", [], None, str(e)
         item._after_result = ("keep", "")
         if act == aj.KEEP:
+            if getattr(item, "_after_moved_away", False):
+                self._prune_moved_source(item)
             then(); return
         name = getattr(item, "display_name", None) or item.name
         origin = getattr(item, "origin_archive", None)
@@ -17636,6 +17731,10 @@ class App:
                 pass
 
     def _poll(self):
+        try:
+            self._ui_watchdog.tick()
+        except Exception:
+            pass
         try:
             self._poll_inner()
         except Exception as e:
