@@ -22,6 +22,8 @@ AUTO-ORGANIZE
     name when an earlier run put it there, instead of taking eboot.bin
     out of the package. On a library of already named games that skips
     the slowest read for almost every entry.
+  - The Scan button in Organize turns into Cancel while a scan runs. It
+    stops the scan and its package tool; nothing is moved.
 
 ────────────────────────────────────────────────────────────────────────
   v2.7.9

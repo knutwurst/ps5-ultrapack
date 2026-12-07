@@ -6991,7 +6991,8 @@ class OrganizeView:
         ctk.CTkButton(row, text="Choose…", width=90, fg_color=BTN, hover_color=BTN_HOVER, text_color=WHITE,
                       border_width=1, border_color=BTN_BORDER, command=self._pick).pack(side="left", padx=(6, 0))
         self.scan_btn = ctk.CTkButton(row, text="Scan", width=90, fg_color=BTN, hover_color=BTN_HOVER,
-                                      text_color=WHITE, border_width=1, border_color=BTN_BORDER, command=self.scan)
+                                      text_color=WHITE, border_width=1, border_color=BTN_BORDER,
+                                      command=self._scan_or_cancel)
         self.scan_btn.pack(side="left", padx=(6, 0))
         self.status_var = TextVar(value="Pick a folder and press Scan. Nothing moves before Apply.")
         ctk.CTkLabel(v, textvariable=self.status_var, text_color=MUTED, anchor="w", justify="left").grid(
@@ -7044,7 +7045,9 @@ class OrganizeView:
         self.apply_btn.configure(text=(tr("Apply when the queue is done") if queue_runs and n else
                                        tr("Apply ({n})", n=n) if n else "Apply"),
                                  state="normal" if n and not busy else "disabled")
-        self.scan_btn.configure(state="disabled" if self._busy else "normal")
+        scanning = self._busy and getattr(self, "_running", "") == "scan"
+        self.scan_btn.configure(text=tr("Cancel") if scanning else tr("Scan"),
+                                state="normal" if scanning or not self._busy else "disabled")
         self.undo_btn.configure(state="normal" if self._last_journal() is not None and not busy else "disabled")
 
     def _rel(self, p: str) -> str:
@@ -7082,15 +7085,18 @@ class OrganizeView:
         self._render()
 
     def _run(self, kind, args):
-        self._busy = True
+        self._busy, self._running, self._proc = True, kind, None
         self._refresh_buttons()
         cmd = self.app._backend_cmd(*args)
 
         def work():
             lines = []
             try:
+                # its own process group, so Cancel stops the scan and its tool, never the app
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                        encoding="utf-8", errors="replace", bufsize=1)
+                                        encoding="utf-8", errors="replace", bufsize=1,
+                                        start_new_session=(os.name != "nt"))
+                self._proc = proc
                 for line in proc.stdout:
                     line = line.rstrip("\n")
                     lines.append(line)
@@ -7119,7 +7125,18 @@ class OrganizeView:
             pass
         self.frame.after(100, self._poll)
 
+    def _scan_or_cancel(self):
+        """the Scan button is Cancel while a scan runs"""
+        if self._busy and getattr(self, "_running", "") == "scan":
+            self._cancel_scan = True
+            self.status_var.set("Stopping the scan…")
+            threading.Thread(target=_kill_process_tree, args=(self._proc,), daemon=True).start()
+            return
+        self.scan()
+
     def scan(self, then_status: str = ""):
+        if self._busy:
+            return
         root = self.root_var.get().strip()
         if not root or not Path(root).is_dir():
             messagebox.showerror("Organize", "Pick a folder first.", parent=self.app.root)
@@ -7133,6 +7150,11 @@ class OrganizeView:
         self._run("scan", ("--organize-scan", root, "--organize-plan", str(self.plan_file)))
 
     def _done_scan(self, rc, lines):
+        if getattr(self, "_cancel_scan", False):
+            self._cancel_scan, self._plan = False, None
+            self.status_var.set("Scan cancelled. Nothing was moved.")
+            self._render()
+            return
         try:
             self._plan = json.loads(self.plan_file.read_text(encoding="utf-8")) if rc == 0 else None
         except Exception:
