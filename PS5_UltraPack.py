@@ -11891,6 +11891,7 @@ class App:
 
         self._active_item = item  # terminal handlers clean this one even if the queue changed
         item.status = "Extracting"
+        item.error_detail = item.status_note = ""     # a retry starts without the last run's reason
         self.cancel_requested = False
         self.extract_cancel_event.clear()
         self.update_queue_box()
@@ -18235,7 +18236,9 @@ class App:
                 failed_item = self._active_item
                 if failed_item is not None:
                     self._cleanup_after_failure(failed_item)
-                    self._retire_failed(failed_item, "Failed")
+                    # the reason stays on the job: the card and a later look at the queue show it
+                    failed_item.error_detail = str(payload)
+                    self._retire_failed(failed_item, "Failed", str(payload).split("\n\n")[0])
                     self._batch_failed += 1
                 self.update_queue_box()
                 self.log("ERROR", f"Extraction failed: {payload}")

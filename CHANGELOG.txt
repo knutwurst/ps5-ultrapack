@@ -3,6 +3,20 @@
 ════════════════════════════════════════════════════════════════════════
 
 ────────────────────────────────────────────────────────────────────────
+  v2.7.9
+────────────────────────────────────────────────────────────────────────
+
+ARCHIVES
+
+  - A failed unpack keeps its reason on the job. It only went to the log,
+    so the queue showed "Failed" without saying why.
+  - When the right password has unpacked files of a RAR set and then one
+    file does not take it, the app names that file and stops. Before, it
+    read UnRAR's "Password required or incorrect" as a wrong password,
+    tried every other saved password and ended with "none of the saved
+    passwords worked", after 17 minutes of unpacking with the right one.
+
+────────────────────────────────────────────────────────────────────────
   v2.7.8
 ────────────────────────────────────────────────────────────────────────
 

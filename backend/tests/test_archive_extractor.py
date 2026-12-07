@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -382,6 +383,27 @@ class PasswordErrorRecognition(unittest.TestCase):
             m.ArchiveToolError("7zz exited with code 2 - extraction failed.\n  ERROR: Data Error : passwords.txt",
                                returncode=2)))
         self.assertFalse(AE._is_password_error(PermissionError("denied")))
+
+    def test_one_file_refusing_the_right_password_is_not_a_wrong_password(self):
+        # 2026-12-07: the right password unpacked a set for 17 minutes, then one file failed and the
+        # app tried every other password and said none of them worked
+        refused = ("812 file(s) came out with this password, then UnRAR could not decrypt game/x.bin "
+                   "(code 24): that file uses another password, or its part of the set is damaged")
+        hint = AE._rar_error_hint(Exception(refused))
+        self.assertIn("could not decrypt game/x.bin", hint)
+        self.assertFalse(AE._is_password_error(RuntimeError(f"RAR extraction failed - {hint}.")))
+        tried = []
+
+        def extract(archive, dest, password="", **kw):
+            tried.append(password)
+            if password == "right":
+                raise RuntimeError(f"RAR extraction failed - {hint}.")
+            raise RuntimeError("RAR extraction failed - " + AE._rar_error_hint(Exception("Read header failed (error 24)")))
+        with mock.patch.object(AE, "extract", side_effect=extract):
+            with self.assertRaises(RuntimeError) as cm:
+                AE.extract_with_passwords(Path("x.part1.rar"), Path("out"), ["wrong", "right", "other"])
+        self.assertEqual(tried, ["wrong", "right"])
+        self.assertIn("could not decrypt game/x.bin", str(cm.exception))
 
 
 class HeaderProbe(unittest.TestCase):

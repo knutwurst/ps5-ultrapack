@@ -3926,6 +3926,8 @@ class ArchiveExtractor:
     def _rar_error_hint(e: Exception, archive: Path | None = None) -> str:
         msg = str(e).strip()
         low = msg.lower()
+        if "could not decrypt" in low:          # the password worked, one file in the set did not take it
+            return msg
         # password first: -hp archives also say 'read header failed' (error 22/24)
         if ("password" in low or "error 22" in low or "error 24" in low
                 or type(e).__name__ == "RarWrongPassword"):

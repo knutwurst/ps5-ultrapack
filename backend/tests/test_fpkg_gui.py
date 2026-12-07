@@ -2003,6 +2003,17 @@ try:
     _j6 = m.GameItem.from_chain(_g6, to="ffpfsc", output_path=str(_aout)); _j6.after_source = "delete"
     _run_done(_j6, _fake_worker(_outf), lambda: _j6.status == "Failed", ok_flag=False)
     ok("after.failed-job-keeps-source", _g6.is_dir() and _j6.status == "Failed", _j6.status)
+    # 2026-12-07: two archive jobs failed to unpack and kept no reason, the queue showed only "Failed"
+    _g6b = _src_game("G6b")
+    _j6b = m.GameItem.from_chain(_g6b, to="pkg", output_path=str(_aout))
+    app.queue.append(_j6b); app._active_item, _j6b.status = _j6b, "Extracting"
+    _why = "Could not open x.part1.rar: wrong or missing password - none of the 2 saved password(s) worked.\n\nAdd it."
+    app._extract_q.put(("error", _why)); app._poll_inner(); root.update()
+    ok("after.extract-failure-keeps-its-reason", _j6b.status == "Failed" and _j6b.error_detail == _why
+       and _j6b.status_note.startswith("Could not open x.part1.rar: wrong or missing password"),
+       f"{_j6b.status} {_j6b.status_note!r}")
+    app._active_item = None
+    if _j6b in app.queue: app.queue.remove(_j6b)
     # one source, two jobs: the earlier one leaves it for the next, the last decides
     _g7 = _src_game("G7")
     _j7a = m.GameItem.from_chain(_g7, to="ffpfsc", output_path=str(_aout)); _j7a.after_source = "delete"

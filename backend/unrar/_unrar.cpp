@@ -257,6 +257,11 @@ static PyObject* py_extract_all(PyObject* self, PyObject* args, PyObject* kwargs
             RARCloseArchive(hArc);
             if (ctx.cancelled) {
                 PyErr_SetString(UnrarError, "Extraction cancelled by user");
+            } else if ((pres == ERAR_MISSING_PASSWORD || pres == ERAR_BAD_PASSWORD) && count > 0) {
+                // the password unpacked the files before: this one file does not take it
+                PyErr_Format(UnrarError, "%d file(s) came out with this password, then UnRAR could not "
+                             "decrypt %ls (code %d): that file uses another password, or its part of "
+                             "the set is damaged", count, header.FileNameW, pres);
             } else if (pres == ERAR_MISSING_PASSWORD || pres == ERAR_BAD_PASSWORD) {
                 PyErr_SetString(PyExc_PermissionError, "Password required or incorrect");
             } else {
