@@ -19,6 +19,17 @@ WINDOW
   - If the window stops answering for more than 2 s anyway, ui_stalls.log
     records where, and Diagnostics takes it along.
 
+QUEUE
+
+  - The queue and the job card show every step of a job, not just source
+    and target: an archive holding a .pkg reads ".rar → .pkg → Copy"
+    instead of ".pkg → .pkg", an .exfat to .pkg reads ".exfat → Folder →
+    .pkg", and a .pkg reads ".pkg → Copy" or, with Rebuild ticked,
+    ".pkg → Rebuild → .pkg". The steps on the job card are translated too.
+  - The job dialog says "Unpack, then copy the .pkg" for an archive that
+    holds a .pkg and hides the compression and .pkg options, which do
+    nothing for a copy. It said "Build .pkg" before.
+
 PROGRESS
 
   - Unpacking an .exfat/.ffpkg source now shows its progress. The step

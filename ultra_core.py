@@ -986,6 +986,62 @@ def chain_needs_unpack(item) -> bool:
     return kind not in native.get(to, set())
 
 
+# what the backend's chain builds from without unpacking to a folder first (cli.py, native)
+_CHAIN_NATIVE = {"ffpfs": {"folder", "ffpfs"}, "ffpfsc": {"folder", "exfat", "ffpkg", "ffpfs"},
+                 "pkg": {"folder", "ffpfs", "ffpfsc", "exfat", "ffpkg"}, "exfat": {"folder"}}
+_CHANGE_STEP = {"patch": "Patch", "sign": "Sign", "lz4": "LZ4", "lz4 unpack": "Unpack LZ4", "zstd": "zstd",
+                "zstd unpack": "Unpack zstd"}
+
+
+def _from_archive(item):
+    """the archive a job came from, or None"""
+    arc = getattr(item, "archive_path", None) or getattr(item, "origin_archive", None)
+    if arc or getattr(item, "source_kind", "") == "archive":
+        return arc or ""
+    return None
+
+
+def chain_effective_kind(item) -> str:
+    """the source kind after the app unpacked an archive: what it holds, '' while unknown"""
+    if _from_archive(item) is not None:
+        return getattr(item, "archive_content", "") or ""
+    try:
+        return chain_source_kind(item)
+    except FreeSpacePending:
+        p = Path(str(getattr(item, "path", "") or ""))
+        return _CONTAINER_LABELS.get(p.suffix.lower(), ".").lstrip(".") or "folder"
+
+
+def chain_steps(item) -> list[str]:
+    """every step a chain job takes, for the arrows: '.rar', '.pkg', 'Copy'"""
+    arc = _from_archive(item)
+    content = getattr(item, "archive_content", "") or "" if arc is not None else ""
+    if arc is not None:
+        steps = [archive_label(arc) if arc else "Archive",
+                 ("Folder" if content == "folder" else "." + content) if content else "Unpack"]
+    else:
+        steps = [source_label(item)]
+    kind = chain_effective_kind(item)
+    to = getattr(item, "chain_to", None) or "ffpfsc"
+    target = "Folder" if to == "folder" else CHAIN_TARGET_LABEL.get(to, to)
+    changes = [("Backport " + c.split(" ", 1)[1]) if c.startswith("backport ") else _CHANGE_STEP.get(c, c)
+               for c in chain_changes(item)]
+    if getattr(item, "ps5_repair", False):
+        repair = (["Rebuild"] + (["Keystone"] if getattr(item, "fpkg_keystone", None) else [])
+                  + (["PlayGo"] if getattr(item, "fpkg_regen_playgo", False) else [])
+                  + (["Standalone"] if getattr(item, "ps5_standalone", False) else [])
+                  + (["Trophies"] if getattr(item, "ps5_trophies", False) else []))
+        return steps + repair + changes + [target]
+    rebuild = bool(getattr(item, "chain_rebuild", False)) and kind == to == "pkg"
+    if kind and kind == to and not changes and not rebuild:
+        return steps + (["Nothing to do"] if to == "folder" else ["Copy"])
+    if kind and kind != "folder" and to != "folder" and (
+            changes or (kind not in _CHAIN_NATIVE.get(to, set()) and not rebuild)
+            or (kind in ("exfat", "ffpkg") and to == "pkg")):   # a plain .pkg rebuild reads the package as it is
+        steps.append("Folder")
+    return steps + changes + (["Rebuild"] if rebuild and not changes else []) + [target]
+
+
 def chain_summary(item) -> str:
     """'Sign, backport to 7.61, then build .ffpfsc' and friends, for the dialog and the queue row"""
     if getattr(item, "operation", "") == "ps4-keystone":
@@ -1014,6 +1070,7 @@ def chain_summary(item) -> str:
         return "Organize into the library (same format)"
     to = getattr(item, "chain_to", None) or "ffpfsc"
     kind = chain_source_kind(item)
+    held = getattr(item, "archive_content", "") if kind == "archive" else ""
     label = CHAIN_TARGET_LABEL.get(to, to)
     parts: list[str] = []
     for c in chain_changes(item):
@@ -1026,8 +1083,12 @@ def chain_summary(item) -> str:
     if not parts:
         if kind == to == "folder":
             return "Nothing to do"
+        if kind == to == "pkg" and getattr(item, "chain_rebuild", False):
+            return "Rebuild the package"
         if kind == to:
             return "Copy or move (same format)"
+        if held and held == to:
+            return tr("Unpack, then copy the {label}", label=label)
         return "Unpack to folder" if to == "folder" else tr("Build {label}", label=label)
     head = ", ".join(parts)
     head = head[0].upper() + head[1:]
@@ -5120,6 +5181,8 @@ __all__ = [
     "chain_unpacks_to_folder",
     "FOLDER_UNPACK_PEAK_FACTOR",
     "chain_summary",
+    "chain_steps",
+    "chain_effective_kind",
     "is_first_run",
     "get_last_log_lines",
     "ArchiveExtractionCancelled",

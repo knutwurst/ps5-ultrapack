@@ -1007,6 +1007,25 @@ try:
        f"{jc._comp_pkg.winfo_manager()!r} {jc._comp_ffpfsc.winfo_manager()!r}")
     jc.to_var.set(".ffpfs"); root.update()
     ok("job.compression.none-uncompressed", jc._comp_row.winfo_manager() == "", repr(jc._comp_row.winfo_manager()))
+    # 2026-12-07: a .rar holding a .pkg said "Build .pkg" and showed the compression of a rebuild
+    _rar = S / "Example [PKG]" / "example.part1.rar"
+    _rar.parent.mkdir(parents=True, exist_ok=True); _rar.write_bytes(b"Rar!\x1a\x07\x00" + b"\0" * 64)
+    dlg5r = m.JobDialog(app, init_src=str(_rar), init_to="pkg"); root.update()
+    for _ in range(200):
+        if str(_rar) in dlg5r._archive_content:
+            break
+        root.update(); time.sleep(0.02)
+    dlg5r._archive_content[str(_rar)] = "pkg"; dlg5r._refresh(); root.update()
+    ok("dialog.archive-pkg.copies", dlg5r.summary_var.get().startswith("Unpack, then copy the .pkg")
+       and dlg5r._comp_row.winfo_manager() == "" and dlg5r._pkg_opts.winfo_manager() == "",
+       f"{dlg5r.summary_var.get()!r} comp={dlg5r._comp_row.winfo_manager()!r} opts={dlg5r._pkg_opts.winfo_manager()!r}")
+    dlg5r.destroy(); shutil.rmtree(_rar.parent, ignore_errors=True)
+    _ra = types.SimpleNamespace(operation="chain", path=None, archive_path=str(_rar), source_kind="archive",
+                                archive_content="pkg", chain_to="pkg")
+    ok("job.recipe.archive-steps", app._job_recipe(_ra) == [".rar", ".pkg", "Copy"]
+       and app._job_recipe_parts(_ra) == [".pkg", ".pkg"], f"{app._job_recipe(_ra)} {app._job_recipe_parts(_ra)}")
+    _ra.archive_path, _ra.origin_archive, _ra.path = None, str(_rar), S / "unpacked" / "example.pkg"
+    ok("job.recipe.archive-steps-after-unpack", app._job_recipe(_ra) == [".rar", ".pkg", "Copy"], str(app._job_recipe(_ra)))
     _lvl0 = app.compression_level_var.get()
     jc.to_var.set(".ffpfsc"); jc.level_var.set(3); jc.out_var.set(str(OUT / "job")); root.update()
     ok("job.compression.label", jc._level_lbl.cget("text") == "level 3", jc._level_lbl.cget("text"))

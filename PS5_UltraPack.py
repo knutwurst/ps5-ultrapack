@@ -6015,7 +6015,7 @@ class JobDialog(EmbeddedDialog):
     def _copy_only(stand_in, to: str) -> bool:
         """The job ends as a plain copy: same format in and out and nothing to change."""
         try:
-            return (to not in ("folder", ORGANIZE_TARGET, AUTO_TARGET) and chain_source_kind(stand_in) == to
+            return (to not in ("folder", ORGANIZE_TARGET, AUTO_TARGET) and ultra_core.chain_effective_kind(stand_in) == to
                     and not chain_changes(stand_in) and not getattr(stand_in, "chain_rebuild", False))
         except Exception:
             return False
@@ -6116,7 +6116,9 @@ class JobDialog(EmbeddedDialog):
             chain_zstd_unpack=bool(self.zstd_var.get()) and self.zstd_mode_var.get() == "unpack",
             patch_source=(self.patch_var.get().strip() if self.patch_on_var.get() else None),
             backport_target=(self.backport_target_var.get() if self.backport_on_var.get() else None),
-            chain_rebuild=bool(self.rebuild_var.get()) and to == "pkg")
+            chain_rebuild=bool(self.rebuild_var.get()) and to == "pkg",
+            source_kind="archive" if is_archive else "",
+            archive_content=self._archive_content.get(str(p), "") if is_archive else "")
 
     def _refresh(self):
         ps4 = self._kind == "ps4"
@@ -6380,7 +6382,7 @@ class JobDialog(EmbeddedDialog):
             self._comp_row.pack_forget()
             self._pkg_opts.pack_forget()
             self._to_hint.set("same format and no changes: copied as it is"
-                              + ("; tick Rebuild to build it again" if to == "pkg" else ""))
+                              + ("; tick Rebuild to build it again" if to == "pkg" and self._kind == "pkg" else ""))
         act = self.after_var.get() if self._after_box.winfo_manager() else "keep"
         then = {"trash": tr("then the source goes to the {TRASH_NAME}", TRASH_NAME=TRASH_NAME),
                 "move": tr("then the source moves"),
@@ -9981,7 +9983,8 @@ class App:
             self._cmd_frame.grid(row=7, column=0, sticky="ew", pady=(10, 0))
 
     def _job_recipe(self, item, detail: bool = False) -> list[str]:
-        parts = self._job_recipe_parts(item)
+        """every step for the arrows; _job_recipe_parts stays the key the learned speeds are kept under"""
+        parts = self._job_steps(item)
         if detail and parts:
             if parts[-1] == ".ffpfsc":
                 parts[-1] = tr(".ffpfsc, level {n}", n=self._ffpfsc_level(item))
@@ -9992,6 +9995,19 @@ class App:
                 except (TypeError, ValueError):
                     _pl = 0
                 parts[-1] = tr(".pkg, level {n}", n=_pl)
+        return parts
+
+    def _job_steps(self, item) -> list[str]:
+        """'.rar -> .pkg -> Copy': the archive and the unpack show up as steps of their own"""
+        op = getattr(item, "operation", "pack")
+        if op == "chain" and getattr(item, "content_kind", "") not in ("ps4", ORGANIZE_TARGET):
+            with quick_free_space():
+                return ultra_core.chain_steps(item)
+        parts = list(self._job_recipe_parts(item))
+        arc = getattr(item, "archive_path", None) or getattr(item, "origin_archive", None)
+        if parts and (arc or getattr(item, "source_kind", "") == "archive"):
+            label = ultra_core.archive_label(arc) if arc else "Archive"
+            parts[0:1] = [label, "Unpack"] if parts[0] == label else [label, parts[0]]
         return parts
 
     def _job_recipe_parts(self, item) -> list[str]:
@@ -14142,7 +14158,7 @@ class App:
             self.card_meta_var.set("   ·   ".join(meta))
             out = self._job_output_dir(item)
             self.card_target_var.set(f"→  {out}" if out else tr("→  no output folder set"))
-            self._card_chips.set_parts(self._job_recipe(item, detail=True))
+            self._card_chips.set_parts([tr(p) for p in self._job_recipe(item, detail=True)])
             self._fill_card_info(item)
         except Exception:
             pass

@@ -1080,6 +1080,7 @@ GERMAN: dict[str, str] = {
     "Choose the game's own dump (its folder)": 'Den eigenen Dump des Spiels wählen (seinen Ordner)',
     'Checking the package…': 'Paket wird geprüft…',
     'Rebuild the package': 'Das Paket neu bauen',
+    'Unpack, then copy the {label}': 'Entpacken, dann die {label} kopieren',
     'PlayGo': 'PlayGo',
     'Images': 'Bilder',
     'Licence': 'Lizenz',

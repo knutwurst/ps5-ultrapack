@@ -75,5 +75,43 @@ def tearDownModule():
     shutil.rmtree(_SCRATCH, ignore_errors=True)
 
 
+class ChainSteps(unittest.TestCase):
+    # 2026-12-07: a .rar holding a .pkg read ".pkg -> .pkg" and looked like a package being rebuilt
+    def steps(self, **kw):
+        return ultra_core.chain_steps(item(**kw))
+
+    def test_an_archive_shows_itself_what_it_holds_and_a_copy(self):
+        rar = str(_SCRATCH / "Example [PKG]" / "example.part1.rar")
+        self.assertEqual(self.steps(archive_path=rar, source_kind="archive", archive_content="pkg", chain_to="pkg"),
+                         [".rar", ".pkg", "Copy"])
+        unpacked = str(_SCRATCH / "unpacked" / "example.pkg")
+        self.assertEqual(self.steps(path=unpacked, origin_archive=rar, archive_content="pkg", chain_to="pkg"),
+                         [".rar", ".pkg", "Copy"])
+        self.assertEqual(self.steps(archive_path=rar, source_kind="archive", chain_to="pkg"), [".rar", "Unpack", ".pkg"])
+        self.assertEqual(ultra_core.chain_summary(item(archive_path=rar, source_kind="archive", archive_content="pkg",
+                                                       chain_to="pkg")), "Unpack, then copy the .pkg")
+
+    def test_a_folder_in_between_where_the_backend_unpacks(self):
+        rar = str(_SCRATCH / "example.rar")
+        self.assertEqual(self.steps(archive_path=rar, source_kind="archive", archive_content="folder", chain_to="ffpfsc",
+                                    backport_target="7.61"), [".rar", "Folder", "Backport 7.61", ".ffpfsc"])
+        self.assertEqual(self.steps(path=str(_SCRATCH / "g.exfat"), chain_to="pkg"), [".exfat", "Folder", ".pkg"])
+        self.assertEqual(self.steps(path=str(_SCRATCH / "g.pkg"), chain_to="ffpfsc"), [".pkg", "Folder", ".ffpfsc"])
+        self.assertEqual(self.steps(path=str(_SCRATCH / "g.ffpfsc"), chain_to="pkg", backport_target="7.61"),
+                         [".ffpfsc", "Folder", "Backport 7.61", ".pkg"])
+
+    def test_straight_builds_have_no_folder_step(self):
+        self.assertEqual(self.steps(path=str(_SCRATCH / "g.ffpfsc"), chain_to="pkg"), [".ffpfsc", ".pkg"])
+        self.assertEqual(self.steps(path=str(_SCRATCH / "g.exfat"), chain_to="ffpfsc"), [".exfat", ".ffpfsc"])
+        self.assertEqual(self.steps(path=str(_SCRATCH / "g.pkg"), chain_to="folder"), [".pkg", "Folder"])
+
+    def test_a_package_is_copied_unless_rebuild_is_ticked(self):
+        pkg = str(_SCRATCH / "g.pkg")
+        self.assertEqual(self.steps(path=pkg, chain_to="pkg"), [".pkg", "Copy"])
+        self.assertEqual(self.steps(path=pkg, chain_to="pkg", chain_rebuild=True), [".pkg", "Rebuild", ".pkg"])
+        self.assertEqual(ultra_core.chain_summary(item(path=pkg, chain_to="pkg", chain_rebuild=True)),
+                         "Rebuild the package")
+
+
 if __name__ == "__main__":
     unittest.main()
