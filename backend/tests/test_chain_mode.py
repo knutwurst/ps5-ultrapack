@@ -6,12 +6,16 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -307,6 +311,9 @@ class ExfatSource(unittest.TestCase):
         (self.game / "sce_sys" / "param.json").write_text('{"titleId": "PPSA99090"}', encoding="utf-8")
         (self.game / "eboot.bin").write_bytes(b"\0" * 4096)
 
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
     def test_source_image_is_kept(self):
         img = self.write(self.game, self.tmp / "Game.exfat")
         src, _owned = self.cli._chain_materialize(img, self.tmp, types.SimpleNamespace(password=None,
@@ -358,6 +365,29 @@ class ExfatSource(unittest.TestCase):
         self.cli._fully_unwrap(out, None, None)
         self.assertFalse(inner.exists())
         self.assertTrue((out / "eboot.bin").is_file())
+
+    def test_unpacking_an_image_reports_its_progress(self):
+        # 2026-12-07: an exFAT source unpacked 66 GB while the job showed 2% the whole time
+        (self.game / "data").mkdir()
+        (self.game / "data" / "big.bin").write_bytes(b"B" * (24 << 20))
+        img = self.write(self.game, self.tmp / "Slow.exfat")
+        from mkpfs.exfat import ExfatReader
+        real = ExfatReader.read_file
+
+        def slow(reader, entry, chunk_size=4 << 20):
+            for c in real(reader, entry, chunk_size):
+                time.sleep(0.3)
+                yield c
+        buf = io.StringIO()
+        with mock.patch.object(ExfatReader, "read_file", slow), contextlib.redirect_stdout(buf):
+            self.assertTrue(self.cli._extract_exfat_to(img, self.tmp / "slow"))
+        lines = [l for l in buf.getvalue().splitlines() if "unpack the image" in l]
+        mid = [int(re.search(r"\] +(\d+)%", l).group(1)) for l in lines[:-1]]
+        self.assertTrue(any(0 < m < 100 for m in mid), buf.getvalue())
+        self.assertEqual(mid, sorted(mid))
+        self.assertIn("100%", lines[-1])
+        files = sum(f.stat().st_size for f in self.game.rglob("*") if f.is_file())
+        self.assertEqual(self.cli._exfat_files_bytes(img), files)   # the files, not the image size
 
 
 if __name__ == "__main__":

@@ -19,6 +19,14 @@ WINDOW
   - If the window stops answering for more than 2 s anyway, ui_stalls.log
     records where, and Diagnostics takes it along.
 
+PROGRESS
+
+  - Unpacking an .exfat/.ffpkg source now shows its progress. The step
+    reported nothing until it was done, so a job that unpacked 66 GB at
+    100 MB/s sat at 2% for over ten minutes and looked stuck. The bar
+    now moves with the bytes written, with speed and time left, and the
+    total counts the files in the image, not the image size.
+
 AFTER THE JOB
 
   - Delete the source on a copy job now also removes the download folder

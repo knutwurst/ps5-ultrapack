@@ -1166,12 +1166,37 @@ def _build_exfat_image(folder: Path, outdir: Path, title_id: str, strip_junk: bo
     return written
 
 
+def _exfat_files_bytes(image: Path) -> int:
+    """size of all files in an exFAT image, read from its folders only; 0 if unreadable"""
+    try:
+        from mkpfs.exfat import ExfatReader
+        from mkpfs.pfs import _flatten_exfat_entries
+        with open(image, "rb") as fh:
+            return sum(max(0, f.length) for f in _flatten_exfat_entries(ExfatReader(fh).root_entries())[1])
+    except Exception:
+        return 0
+
+
 def _extract_exfat_to(exfat_path: Path, dest: Path, remove_image: bool = False, strip_junk: bool = True) -> bool:
     """remove_image only for an image we unwrapped ourselves, never the user's source"""
     try:
         dest.mkdir(parents=True, exist_ok=True)
+        from mkpfs.pbar import Progress
         from mkpfs.pfs import extract_exfat_image
-        result = extract_exfat_image(Path(exfat_path), Path(dest))
+        done, out = {"n": 0}, {}
+
+        def count(kind, *a):
+            if kind == "step":
+                done["n"] = a[3]
+
+        def work():
+            out["r"] = extract_exfat_image(Path(exfat_path), Path(dest),
+                                           progress=Progress(enabled=False, listener=count))
+            return 1 if getattr(out["r"], "errors", None) else 0
+        _run_with_folder_progress(work, Path(dest), _exfat_files_bytes(Path(exfat_path)),
+                                  f"unpack the image on {_drive_label(dest)} ({{done}} of {{total}} GB written)",
+                                  measure=lambda: done["n"])
+        result = out["r"]
     except Exception as e:
         print(f"[WARN] Could not extract the nested exFAT image: {e}", flush=True)
         return False
