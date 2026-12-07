@@ -459,6 +459,9 @@ GERMAN: dict[str, str] = {
     "Run the jobs from the top  {start}": "Die Jobs von oben an ausführen  {start}",
     "Show or hide the details  {details}": "Details ein- oder ausblenden  {details}",
     "Your queue is empty": "Deine Warteschlange ist leer",
+    "Reading the saved queue…": "Die gespeicherte Warteschlange wird gelesen…",
+    "Looking for the sources of your saved jobs. On a busy drive this can take a moment; the jobs show up here as soon as it answers.":
+        "Die App sucht die Quellen deiner gespeicherten Jobs. Auf einem beschäftigten Laufwerk kann das einen Moment dauern; die Jobs erscheinen hier, sobald es antwortet.",
     "Drop a game folder, archive, disk image, .ffpfs, .ffpfsc or .pkg into this window, or use Add job.": "Leg einen Spielordner, ein Archiv, ein Disk-Image, eine .ffpfs, .ffpfsc oder .pkg in dieses Fenster, oder nutze „Job hinzufügen“.",
     "Remove 1 job": "1 Job entfernen",
     "Remove {n} jobs": "{n} Jobs entfernen",

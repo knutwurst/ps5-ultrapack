@@ -9438,9 +9438,8 @@ class App:
             left, kit, on_select=lambda i: self._on_queue_clicked(), on_activate=self._on_queue_double_click,
             on_move=self.move_job, on_shift=self._shift_marked_jobs,
             on_context=self._queue_context_menu,
-            on_delete=self.queue_remove_selected, empty_title="Your queue is empty",
-            empty_body="Drop a game folder, archive, disk image, .ffpfs, .ffpfsc or .pkg into this window, "
-                       "or use Add job.")
+            on_delete=self.queue_remove_selected, empty_title=self._QUEUE_EMPTY[0],
+            empty_body=self._QUEUE_EMPTY[1])
         self.queue_listbox.grid(row=2, column=0, sticky="nsew")
         self._add_box = kit.frame(left)
         self._add_box.grid(row=1, column=0, sticky="ew", padx=(18, 14), pady=(0, 10))
@@ -13783,6 +13782,13 @@ class App:
         except Exception:
             return False
 
+    _QUEUE_EMPTY = ("Your queue is empty",
+                    "Drop a game folder, archive, disk image, .ffpfs, .ffpfsc or .pkg into this window, "
+                    "or use Add job.")
+    _QUEUE_READING = ("Reading the saved queue…",
+                      "Looking for the sources of your saved jobs. On a busy drive this can take a moment; "
+                      "the jobs show up here as soon as it answers.")
+
     def _restore_queue(self, saved=None, quiet: bool = False, background: bool = False):
         """background: the drives are read on a worker, the window opens at once (a busy exFAT drive
         held the start up for minutes); Start and the startup sweep wait until the jobs are back"""
@@ -13805,6 +13811,8 @@ class App:
                             "restored": 0, "denied": 0, "skipped": 0})
 
         t0, said = time.monotonic(), []
+        if not quiet and saved:
+            self.queue_listbox.set_empty(*self._QUEUE_READING, icon="clock")
 
         def wait():
             if box:
@@ -13907,6 +13915,8 @@ class App:
 
     def _restore_queue_apply(self, res: dict, quiet: bool = False) -> None:
         items, missing, restored, denied = res["items"], res["missing"], res["restored"], res["denied"]
+        if not quiet:
+            self.queue_listbox.set_empty(*self._QUEUE_EMPTY)
         skipped = res.get("skipped", 0)
         if quiet:
             self.queue.extend(items)

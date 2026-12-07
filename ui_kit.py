@@ -1437,7 +1437,7 @@ class QueueList(tk.Frame):
         self._press = None                   # (row, y) of a left press that may become a drag
         self._drop = None                    # insertion index (0..len) while dragging
         self.on_delete = on_delete
-        self.empty_title, self.empty_body = empty_title, empty_body
+        self.empty_title, self.empty_body, self.empty_icon = empty_title, empty_body, "upload"
         self.rows: list[dict] = []
         self.sel: int | None = None          # the row in focus (the details pane shows it)
         self.marked: set[int] = set()        # every selected row, the one in focus included
@@ -1818,6 +1818,13 @@ class QueueList(tk.Frame):
         finally:
             self._in_draw = False
 
+    def set_empty(self, title: str, body: str, icon: str = "upload") -> None:
+        """what an empty list says, e.g. while the saved jobs are still being read"""
+        if (title, body, icon) != (self.empty_title, self.empty_body, self.empty_icon):
+            self.empty_title, self.empty_body, self.empty_icon = title, body, icon
+            if not self.rows:
+                self._draw()
+
     def _draw_rows(self):
         self._redraw_pending = False
         cv, k = self.cv, self.kit
@@ -1828,7 +1835,7 @@ class QueueList(tk.Frame):
         if not self.rows:
             self._set_region((0, 0, W, H))
             cy = H / 2 - 40
-            draw_icon(cv, "upload", W / 2 - 16, cy - 16, 32, k.c("faint"))
+            draw_icon(cv, self.empty_icon, W / 2 - 16, cy - 16, 32, k.c("faint"))
             cv.create_text(W / 2, cy + 34, text=self.empty_title, fill=k.c("text"), font=k.fonts.body_bold)
             cv.create_text(W / 2, cy + 58, text=self.empty_body, fill=k.c("muted"), font=k.fonts.small,
                            width=min(W - 60, 360), justify="center", anchor="n")

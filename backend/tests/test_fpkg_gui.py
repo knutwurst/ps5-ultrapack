@@ -4258,8 +4258,11 @@ try:
         os.stat = _slow_stat
         _t = time.monotonic(); app._restore_queue(saved=_saved, background=True); _tr = time.monotonic() - _t
         _waiting = not app._queue_restored and not app.queue
+        _shown = (app.queue_listbox.empty_title, app.queue_listbox.empty_icon)
         pump(lambda: app._queue_restored, 30)
         os.stat = _real_stat
+        ok("busy-drive.empty-queue-says-it-is-reading", _shown == (app._QUEUE_READING[0], "clock")
+           and app.queue_listbox.empty_title == app._QUEUE_EMPTY[0], f"{_shown} then {app.queue_listbox.empty_title!r}")
         ok("busy-drive.start-reads-the-queue-on-a-worker", _tr < 0.5 and _waiting and app._queue_restored
            and [getattr(x, "name", "") for x in app.queue] == ["Game.pkg"],
            f"call {_tr:.2f} s waiting={_waiting} queue={[getattr(x, 'name', '') for x in app.queue]} "
