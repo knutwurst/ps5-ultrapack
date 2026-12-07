@@ -615,6 +615,9 @@ def undo(journal_path, on_line=None) -> dict:
     return {"moved": back, "failed": failed}
 
 
+_FW_IN_NAME = re.compile(r"\[fw(\d{1,2}\.\d{2})\]", re.I)
+
+
 def make_identify(read_image_member: Callable, firmware_of: Callable, passwords=None) -> Callable:
     """reads only param.json/param.sfo and eboot.bin, never a whole game"""
     import ps4pkg
@@ -628,7 +631,10 @@ def make_identify(read_image_member: Callable, firmware_of: Callable, passwords=
         if not ident:
             return None
         fw = ""
-        if path is not None and role in ("game", "backport"):
+        tag = _FW_IN_NAME.search(Path(path).name) if path is not None else None
+        if tag:
+            fw = tag.group(1)                  # named by an earlier run: no eboot.bin read out of the package
+        elif path is not None and role in ("game", "backport"):
             try:
                 fw = firmware_of(path) or ""
             except Exception:

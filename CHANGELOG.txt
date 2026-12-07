@@ -18,6 +18,10 @@ AUTO-ORGANIZE
     the title ID and version in the source or archive name, with the
     title from the cached title list. Before, the output landed in the
     folder root under its source name.
+  - Organize reads a package's firmware from the [fwX.XX] tag in its
+    name when an earlier run put it there, instead of taking eboot.bin
+    out of the package. On a library of already named games that skips
+    the slowest read for almost every entry.
 
 ────────────────────────────────────────────────────────────────────────
   v2.7.9

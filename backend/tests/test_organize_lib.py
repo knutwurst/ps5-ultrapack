@@ -546,5 +546,20 @@ class Journals(unittest.TestCase):
             self.assertEqual(ol.journals(folder)[0], b)
 
 
+class FirmwareFromName(unittest.TestCase):
+    # 2026-12-07: scanning 182 entries took ages, each package's eboot.bin was read for its firmware
+    def test_a_fw_tag_in_the_name_spares_the_eboot_read(self):
+        import organize_lib as ol
+        param = json.dumps({"titleId": "PPSA99097", "contentVersion": "01.002.000",
+                            "localizedParameters": {"defaultLanguage": "en-US",
+                                                    "en-US": {"titleName": "Example Game"}}}).encode()
+        looked = []
+        ident = ol.make_identify(lambda img, member: param, lambda p: (looked.append(Path(p).name), "9.00")[1])
+        tagged = ident(Path("Example Game [PPSA99097] [v01.002] [fw4.00].ffpfsc"), "ffpfsc")
+        plain = ident(Path("Example Game.ffpfsc"), "ffpfsc")
+        self.assertEqual((tagged["fw"], plain["fw"]), ("4.00", "9.00"))
+        self.assertEqual(looked, ["Example Game.ffpfsc"])
+
+
 if __name__ == "__main__":
     unittest.main()
