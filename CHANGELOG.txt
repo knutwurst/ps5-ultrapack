@@ -3,6 +3,23 @@
 ════════════════════════════════════════════════════════════════════════
 
 ────────────────────────────────────────────────────────────────────────
+  v2.7.10
+────────────────────────────────────────────────────────────────────────
+
+AUTO-ORGANIZE
+
+  - A .pkg that a chain job copies (an archive holding a finished .pkg,
+    or a .pkg to .pkg without changes) now gets its library name. The
+    file kept its download name, because the rename only ran for
+    packages built during the job.
+  - A job start reads the game's metadata again. A failed earlier read
+    of the same file no longer sends the output to the folder root.
+  - When param.json cannot be read, the folder and file are named from
+    the title ID and version in the source or archive name, with the
+    title from the cached title list. Before, the output landed in the
+    folder root under its source name.
+
+────────────────────────────────────────────────────────────────────────
   v2.7.9
 ────────────────────────────────────────────────────────────────────────
 

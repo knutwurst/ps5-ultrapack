@@ -3834,6 +3834,10 @@ class CLIWorker(threading.Thread):
                     return True
                 # a copy or a move into the library keeps the file's old date: no age check there
                 if (self.operation == "copy" or self._is_copy) and p.exists() and (p.is_dir() or p.stat().st_size > 0):
+                    if p.is_file() and self._chain_to() == "pkg":
+                        # a .pkg chain the backend turned into a copy: the library name still applies
+                        p = self.app._finalize_pkg_name(self.item, p)
+                        self.output_path = str(p)
                     self.final_size = get_folder_size(p) if p.is_dir() else p.stat().st_size
                     return True
                 if p.exists() and p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= self.start_time - 2:
@@ -13192,8 +13196,49 @@ class App:
             return False
         return True
 
+    _NAME_VERSION = re.compile(r"(?<![\d.])v?(\d{1,2}\.\d{2,3}(?:\.\d{2,3})?)(?!\d|\.\d)", re.I)
+
+    def _ident_from_names(self, item) -> dict | None:
+        """title id and version from the source's names, the title from the cached title list or the job name"""
+        names = [Path(str(x)).name for x in (getattr(item, "path", None), getattr(item, "archive_path", None),
+                                            getattr(item, "origin_archive", None)) if x]
+        names += [Path(str(x)).parent.name for x in (getattr(item, "archive_path", None),
+                                                    getattr(item, "origin_archive", None)) if x]
+        try:
+            tdb = _title_db_module()
+            tid = tdb.title_id_in(*names)
+        except Exception:
+            tdb, tid = None, ""
+        if not tid:
+            return None
+        ver = next((mm.group(1) for n in names for mm in [self._NAME_VERSION.search(n.replace(tid, " "))] if mm), "")
+        title = None
+        try:
+            title = tdb.lookup(tid, Path(APP_DIR) / "titles", online=False) if tdb else None
+        except Exception:
+            title = None
+        if not title:
+            title = re.sub(r"\s*\[[^\]]*\]", "", str(getattr(item, "display_name", "") or "")).strip()
+            if tid.lower() in title.lower() or not title:
+                title = ""
+        return {"title": title or "", "title_id": tid, "version": ver, "fw": ""}
+
     def _organized_layout(self, item, out: Path, ext: str):
         ident = self._game_identity(item)
+        if not ident:
+            ident = self._ident_from_names(item)
+            if ident:
+                if not getattr(item, "_organize_warned", False):
+                    try:
+                        item._organize_warned = True
+                    except Exception:
+                        pass
+                    self.log("WARN", f"Auto-organize: no param.json readable for {getattr(item, 'display_name', None) or item.name}"
+                                     f" - named from its title ID and version instead.")
+                folder, fname = organized_names(ident, ext, item)
+                if getattr(item, "in_place_output", False):
+                    return out, fname
+                return out / (getattr(item, "organize_folder", None) or folder), fname
         if not ident:
             if not getattr(item, "_organize_warned", False):
                 try:
@@ -16605,6 +16650,7 @@ class App:
                         except Exception as e:
                             probe = ("unknown", 0, str(e))
                     item._set_pre = (time.monotonic(), parts, on_disk, probe)
+                item.__dict__.pop("_identity_miss", None)     # a start reads again: one failed look is not final
                 try:
                     item._ident_pre = (time.monotonic(), self._game_identity_now(item))
                 except Exception:

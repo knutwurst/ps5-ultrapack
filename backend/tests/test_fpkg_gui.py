@@ -814,6 +814,25 @@ try:
     # never replace an earlier build: the new one gets a (2) suffix
     ok("organize.worker.marker-rename", found and Path(w.output_path).name == "LibProsperoPKG [PPSA99099] [v01.000] [fw2.00] (2).pkg"
        and Path(w.output_path).exists() and not dummy2.exists() and renamed.exists(), f"{found} {w.output_path}")
+    # 2026-12-07: a .pkg from an archive was copied, then left in the output root under its download name
+    _cp_src = S / "copy_chain" / "Example.Game.PS5-PPSA99099-v01.000.000.pkg"; _cp_src.parent.mkdir(exist_ok=True)
+    shutil.copy2(next((S / "c1_pkg").glob("*.pkg")), _cp_src)
+    _cc = m.GameItem.from_chain(_cp_src, to="pkg", output_path=str(OUT / "copychain")); _cc.auto_organize = True
+    _ccmd, _ccwd, _cout, _ctmp = app.build_command(_cc)
+    _cout.mkdir(parents=True, exist_ok=True); _copied = _cout / _cp_src.name; shutil.copy2(_cp_src, _copied)
+    os.utime(_copied, (time.time() - 3600, time.time() - 3600))      # a copy keeps the old date
+    _cw = m.CLIWorker(app, _cc, _ccmd, _ccwd, _cout, _ctmp); _cw.start_time = time.time(); _cw._is_copy = True
+    _cw.output_path = str(_copied)
+    _cfound = _cw._find_output()
+    ok("organize.copied-pkg-gets-its-name", _cfound and _cout.name == "LibProsperoPKG [PPSA99099] [v01.000.000]"
+       and Path(_cw.output_path).name == "LibProsperoPKG [PPSA99099] [v01.000] [fw2.00].pkg" and not _copied.exists(),
+       f"{_cfound} {_cout.name} {_cw.output_path}")
+    _nr = m.GameItem.from_chain(S / "gone" / "Example.Game.PS5-PPSA99097-v01.002.000.pkg", to="pkg", output_path=str(OUT))
+    _nr.display_name = "Example Game [PPSA99097]"
+    _nb, _nn = app._organized_layout(_nr, OUT, ".pkg")
+    ok("organize.unreadable-source-named-from-its-ids", _nb is not None and _nb.name == "Example Game [PPSA99097] [v01.002.000]"
+       and _nn and "[PPSA99097]" in _nn and "[v01.002]" in _nn, f"{_nb} {_nn}")
+    _nr.__dict__.pop("_identity_miss", None)
     ok("organize.fw-tag", m.organized_names({"title": "Example Quest", "title_id": "PPSA99098", "version": "01.200.007",
                                              "fw": "10.00"}, ".pkg")[1] == "Example Quest [PPSA99098] [v01.200] [fw10.00].pkg",
        str(m.organized_names({"title": "Example Quest", "title_id": "PPSA99098", "version": "01.200.007", "fw": "10.00"}, ".pkg")))
