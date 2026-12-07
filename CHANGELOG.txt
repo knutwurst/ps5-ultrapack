@@ -17,6 +17,17 @@ WINDOW
     on a worker too. It looked at the archive parts of every queued job
     and measured the source on the window's thread.
 
+QUEUE
+
+  - Adding a source that already has a job with the same output asks
+    once ("Already in the queue"), for every such source of the add
+    together. A second job built the same thing again, and the first
+    job kept its source on the drive for it instead of deleting it.
+  - When a finished job kept its source for another job from it and that
+    other job is removed, the app asks whether to do the step set for the
+    finished job now (Delete, Trash or Move). Before, the source just
+    stayed.
+
 ARCHIVES
 
   - A failed unpack keeps its reason on the job. It only went to the log,

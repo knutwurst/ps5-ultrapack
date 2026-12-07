@@ -2024,6 +2024,35 @@ try:
     pump(lambda: _j7a.status == "Done" and not getattr(app, "_after_busy", False), timeout=10.0)
     ok("after.same-source-waits-for-the-last-job", _g7.is_dir() and _j7a.status == "Done"
        and (getattr(_j7a, "_after_result", None) or ("",))[0] == "deferred", str(getattr(_j7a, "_after_result", None)))
+    # 2026-12-07: the second job was a duplicate; removing it must offer the first job's Delete again
+    _ac7, _asked7 = m.ask_confirm, []
+    m.ask_confirm = lambda *a, **k: (_asked7.append(a[0]), True)[1]
+    try:
+        _deferred_out = getattr(_j7a, "after_deferred_output", "")
+        app.queue.remove(_j7b); app._offer_deferred_after()
+        pump(lambda: not _g7.exists() and not getattr(app, "_after_busy", False), timeout=10.0)
+    finally:
+        m.ask_confirm = _ac7
+    ok("after.removing-the-other-job-offers-the-step-again", bool(_deferred_out) and _asked7 and not _g7.exists()
+       and not getattr(_j7a, "after_deferred_output", ""),
+       f"out={_deferred_out!r} asked={_asked7} source left={_g7.exists()}")
+    app.queue[:] = []; app._active_item = None; app.worker = None
+    # a source already queued for the same output is asked about once instead of queued twice
+    _g9 = _src_game("G9")
+    _mk9 = lambda s: m.GameItem.from_chain(s, to="ffpfsc", output_path=str(_aout))
+    app._add_jobs_async([_g9], _mk9); pump(lambda: not app._add_state.get("total"), timeout=10.0)
+    _ac9, _asked9 = m.ask_confirm, []
+    m.ask_confirm = lambda *a, **k: (_asked9.append(a[0]), False)[1]
+    try:
+        app._add_jobs_async([_g9], _mk9); pump(lambda: not app._add_state.get("total"), timeout=10.0)
+        _n_skip = len(app.queue)
+        app._add_jobs_async([_g9], lambda s: m.GameItem.from_chain(s, to="pkg", output_path=str(_aout)))
+        pump(lambda: not app._add_state.get("total"), timeout=10.0)
+        _n_other = len(app.queue)
+    finally:
+        m.ask_confirm = _ac9
+    ok("add.same-source-same-output-asks-once", _n_skip == 1 and len(_asked9) == 1 and _n_other == 2,
+       f"after twin {_n_skip}, asked {_asked9}, after other output {_n_other}")
     app.queue[:] = []; app._active_item = None; app.worker = None
     # an add-on already in the library counts as placed only when it is the same file
     _sc = S / "same_content"; _sc.mkdir(exist_ok=True)
@@ -2745,8 +2774,10 @@ try:
     for _it in app.queue:
         _it.status = "Queued"
     app._ensure_batch_started(); _tot0 = app._batch_total
+    app._queued_twin = lambda it: None           # the same test game stands in for a new source here
     app._add_jobs_async([HBT], lambda s: m.GameItem.from_chain(s, to="ffpfsc", output_path=str(OUT / "job")))
     settle()
+    del app._queued_twin
     ok("order.mid-run-add-counts", _tot0 == 2 and app._batch_total == 3 and len(app._batch_items) == 3,
        f"{_tot0} {app._batch_total}")
     app._batch_running = False; app._update_batch_counter()
@@ -2873,6 +2904,7 @@ try:
     m.GameItem.from_chain = _slow_fc
     app.start = lambda rearm_failed=True: _starts2.append(rearm_failed)
     try:
+        app._queued_twin = lambda it: None       # five copies of the test game stand in for five sources
         _srcs = [HBT] * 5
         app._add_jobs_async(_srcs, lambda s: m.GameItem.from_chain(s, to="ffpfsc", output_path=str(OUT / "job")))
         pump(lambda: (getattr(app, "_add_state", {}) or {}).get("done", 0) >= 2, timeout=10.0)
@@ -2886,6 +2918,7 @@ try:
     finally:
         m.GameItem.from_chain = _real_fc
         app.start = _real_start2
+        app.__dict__.pop("_queued_twin", None)
     ok("add.progress-while-adding", _mid_visible and "Adding jobs" in _mid_label and " of 5" in _mid_label
        and 2 <= _mid_queue < 5, f"{_mid_visible} {_mid_label!r} {_mid_queue}")
     ok("add.all-in-and-bar-gone", len(app.queue) == 5 and app._add_box.winfo_manager() == "", str(len(app.queue)))

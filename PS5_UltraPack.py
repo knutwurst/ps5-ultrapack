@@ -9605,6 +9605,7 @@ class App:
         for it in gone:
             self._drop_kept_extract(it)
             self.queue.remove(it)
+        self._offer_deferred_after()
         if which == "all":
             self._queue_missing_saved = []   # a deliberate clear also drops parked entries
             self._refresh_parked()
@@ -13667,6 +13668,33 @@ class App:
         if len(items) > 1:
             self.log("INFO", f"Removed {len(items)} jobs from the queue.")
         self.update_queue_box(select_item=next_item)
+        self._offer_deferred_after()
+
+    def _offer_deferred_after(self) -> None:
+        """a finished job left its source for another job; that job is gone now, so ask about the step again"""
+        aj = _after_job_module()
+        for it in list(self.queue):
+            out = getattr(it, "after_deferred_output", "") or ""
+            if not out or getattr(it, "status", "") != "Done":
+                continue
+            names = self._job_source_names(it)
+            if any(q is not it and getattr(q, "status", "") != "Done" and names & self._job_source_names(q)
+                   for q in self.queue):
+                continue                          # still needed by a job that has not run
+            it.after_deferred_output = ""         # asked once, whatever the answer
+            act = getattr(it, "after_source", None) or aj.KEEP
+            if act == aj.KEEP:
+                continue
+            name = getattr(it, "display_name", None) or it.name
+            what = tr(aj.LABELS.get(act, act))
+            if not ask_confirm(tr("After the job: {name}", name=name),
+                               tr("The source of {name} was kept for another job from it. That job is gone now. "
+                                  "Do what was set for {name} now ({what})?", name=name, what=what),
+                               what, "Keep it", danger=act == aj.DELETE):
+                self.log("INFO", f"After the job: the source of {name} stays where it is.")
+                continue
+            w = types.SimpleNamespace(output_path=out, _is_copy=False, validate_failed=False)
+            self._run_after_job(it, w, lambda: (self.update_queue_box(), self._save_queue()))
 
     def remove_first(self):
         if self.queue and not self._batch_running:
@@ -15983,6 +16011,32 @@ class App:
         except OSError:
             return str(path).lower()
 
+    _RAR_PART = re.compile(r"\.(part\d+\.rar|r\d{2,})$", re.I)
+
+    @classmethod
+    def _job_source_names(cls, item) -> set:
+        """the sources a job reads, as plain names (no drive access): every part of a RAR set is one"""
+        out = set()
+        for x in (getattr(item, "archive_path", None), getattr(item, "origin_archive", None),
+                  getattr(item, "path", None)):
+            if x:
+                n = os.path.normcase(os.path.normpath(str(x)))
+                out.add(cls._RAR_PART.sub(".rar", n).lower())
+        return out
+
+    @staticmethod
+    def _job_target(item) -> tuple:
+        return (getattr(item, "operation", "pack"), getattr(item, "chain_to", None),
+                getattr(item, "content_kind", "") or "")
+
+    def _queued_twin(self, item):
+        """a job already in the queue that reads the same source into the same kind of output"""
+        names, target = self._job_source_names(item), self._job_target(item)
+        if not names:
+            return None
+        return next((q for q in self.queue if q is not item and self._job_target(q) == target
+                     and names & self._job_source_names(q)), None)
+
     _TITLE_ID_IN_NAME = re.compile(r"\b(PPSA\d{5}|CUSA\d{5}|UP\d{4}|EP\d{4})\b", re.I)
 
     @classmethod
@@ -16388,6 +16442,11 @@ class App:
                 kind, it, src, err = q.get_nowait()
             except queue.Empty:
                 break
+            if kind == "item" and self._queued_twin(it) is not None:
+                # 2026-12-07: a second job for a source already queued kept the first job's source on disk
+                st.setdefault("twins", []).append(it)
+                st["done"] += 1
+                continue
             if kind == "item":
                 self.queue.append(it)
                 if self._batch_running:        # a job added while the queue runs is part of this run
@@ -16426,6 +16485,12 @@ class App:
                 with self._scan_lock:
                     self._scan_in_flight = max(0, self._scan_in_flight - 1)
                 if st["done"] >= st["total"]:
+                    twins = st.get("twins") or []
+                    if twins and self._ask_add_twins(twins):
+                        for tw in twins:
+                            self.queue.append(tw)
+                            st["made"].append(tw)
+                        added = True
                     made = st["made"]
                     if made:
                         what = chain_summary(made[0]) + (f" × {len(made)}" if len(made) > 1 else "")
@@ -16439,6 +16504,23 @@ class App:
         if added:
             self.update_queue_box(select_item=st["made"][-1] if st["made"] else None)
         self._show_add_progress()
+
+    def _ask_add_twins(self, twins) -> bool:
+        """one question for every source that is already queued with the same output"""
+        names = ", ".join(getattr(t, "display_name", None) or t.name for t in twins[:5]) + (" …" if len(twins) > 5 else "")
+        ok = ask_confirm(
+            plural(len(twins), "Already in the queue", "Already in the queue ({n})"),
+            plural(len(twins), "This source already has a job with the same output in the queue: {names}. A second job "
+                               "builds the same thing again, and the first job keeps its source for it.",
+                   "These sources already have a job with the same output in the queue: {names}. A second job "
+                   "builds the same thing again, and the first job keeps its source for it.", names=names),
+            "Add anyway", "Skip")
+        self.log("INFO", plural(len(twins), "Added a second job for a source already in the queue: {names}.",
+                                "Added second jobs for {n} sources already in the queue: {names}.", names=names)
+                 if ok else
+                 plural(len(twins), "Skipped a source that is already in the queue: {names}.",
+                        "Skipped {n} sources that are already in the queue: {names}.", names=names))
+        return ok
 
     def _release_failed_copies(self, item) -> bool:
         """next job doesn't fit: drop copies failed jobs kept. a copy kept after a cancel is the user's"""
@@ -17050,6 +17132,8 @@ class App:
         if why and why.startswith("another job in the queue still needs"):
             # one source, several jobs (a .ffpfsc and a .pkg, say): the last one decides
             item._after_result = ("deferred", why)
+            # kept with the queue: removing the other job offers this step again
+            item.after_deferred_output = str(getattr(worker, "output_path", "") or "").strip('"')
             self.log("INFO", f"After the job: the source of {name} stays for the next job from it; "
                              "the last one decides what happens to it.")
             then(); return

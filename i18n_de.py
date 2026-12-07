@@ -1085,6 +1085,21 @@ GERMAN: dict[str, str] = {
     'Rebuild the package': 'Das Paket neu bauen',
     'Unpack, then copy the {label}': 'Entpacken, dann die {label} kopieren',
     'Reading {name} before it starts…': '{name} wird vor dem Start gelesen…',
+    "Already in the queue": "Schon in der Warteschlange",
+    "Already in the queue ({n})": "Schon in der Warteschlange ({n})",
+    "This source already has a job with the same output in the queue: {names}. A second job builds the same thing again, and the first job keeps its source for it.":
+        "Für diese Quelle steht schon ein Job mit derselben Ausgabe in der Warteschlange: {names}. Ein zweiter Job baut dasselbe noch einmal, und der erste Job lässt seine Quelle dafür liegen.",
+    "These sources already have a job with the same output in the queue: {names}. A second job builds the same thing again, and the first job keeps its source for it.":
+        "Für diese Quellen stehen schon Jobs mit derselben Ausgabe in der Warteschlange: {names}. Ein zweiter Job baut dasselbe noch einmal, und der erste Job lässt seine Quelle dafür liegen.",
+    "Add anyway": "Trotzdem hinzufügen",
+    "Added a second job for a source already in the queue: {names}.": "Zweiter Job für eine Quelle angelegt, die schon in der Warteschlange steht: {names}.",
+    "Added second jobs for {n} sources already in the queue: {names}.": "Zweite Jobs für {n} Quellen angelegt, die schon in der Warteschlange stehen: {names}.",
+    "Skipped a source that is already in the queue: {names}.": "Quelle übersprungen, sie steht schon in der Warteschlange: {names}.",
+    "Skipped {n} sources that are already in the queue: {names}.": "{n} Quellen übersprungen, sie stehen schon in der Warteschlange: {names}.",
+    "After the job: {name}": "Nach dem Job: {name}",
+    "The source of {name} was kept for another job from it. That job is gone now. Do what was set for {name} now ({what})?":
+        "Die Quelle von {name} blieb für einen weiteren Job daraus liegen. Dieser Job ist jetzt weg. Jetzt ausführen, was für {name} eingestellt war ({what})?",
+    "Keep it": "Behalten",
     'PlayGo': 'PlayGo',
     'Images': 'Bilder',
     'Licence': 'Lizenz',
