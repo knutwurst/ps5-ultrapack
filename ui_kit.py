@@ -1420,6 +1420,166 @@ class StepStrip(FlowCanvas):
         self._fit(y + h + 2 if self._steps else self._min_h)
 
 
+class OrgCards(tk.Frame):
+    """Organize preview: one card per game with a tick, a title and what happens to it; opened, every
+    file with its old and new name. cards: dicts with key, title, checked (True/False, None = no tick),
+    open, badge (text, kind), to (the folder afterwards or ''), files [(old, new, badge, kind, detail)]."""
+    HEAD_H, LINE_H, GAP, R = 44, 26, 8, 10
+    BADGES = {"move": ("accent_bg", "accent_text"), "ok": ("success_bg", "success"),
+              "warn": ("warning_bg", "warning"), "stay": ("surface", "muted")}
+
+    def __init__(self, parent, kit: Kit, on_toggle=None, on_detail=None, bg="surface"):
+        super().__init__(parent, bd=0, highlightthickness=0, bg=kit.c(bg))
+        self.kit, self._bg = kit, bg
+        self.on_toggle, self.on_detail = on_toggle, on_detail
+        self.cards: list[dict] = []
+        self.empty_text = ""
+        self._hits: list = []
+        self._pending = False
+        self.cv = Canvas(self, highlightthickness=0, bd=0, bg=kit.c(bg), yscrollincrement=1, takefocus=1)
+        self.sb = tk.Scrollbar(self, orient="vertical", command=self.cv.yview)
+        self.cv.configure(yscrollcommand=self.sb.set)
+        self.cv.grid(row=0, column=0, sticky="nsew")
+        self.sb.grid(row=0, column=1, sticky="ns")
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        attach_wheel_scroll(self.cv, pixel_unit=1, notch_px=40)
+        on_resize(self.cv, self._schedule, settle_ms=70)
+        self.cv.bind("<Button-1>", self._click)
+        kit.register(self)
+
+    def apply_palette(self):
+        self.configure(bg=self.kit.c(self._bg))
+        self.cv.configure(bg=self.kit.c(self._bg))
+        self._schedule()
+
+    def set_cards(self, cards: list, empty_text: str = "") -> None:
+        self.cards, self.empty_text = cards, empty_text
+        self._schedule()
+
+    def set_open(self, on: bool) -> None:
+        for c in self.cards:
+            c["open"] = on
+        self._schedule()
+
+    def _schedule(self):
+        if not self._pending:
+            self._pending = True
+            self.after_idle(self._draw)
+
+    @staticmethod
+    def _elide(text: str, font, width: float) -> str:
+        text = str(text)
+        if width <= 0 or font.measure(text) <= width:
+            return text
+        lo, hi = 0, len(text)
+        while lo < hi:                                   # the longest head that fits with an ellipsis
+            mid = (lo + hi + 1) // 2
+            if font.measure(text[:mid] + "…") <= width:
+                lo = mid
+            else:
+                hi = mid - 1
+        return text[:lo] + "…"
+
+    def _badge(self, x2, yc, text, kind, font):
+        """a pill ending at x2, centred on yc; returns its left edge"""
+        k = self.kit
+        bg, fg = self.BADGES.get(kind, self.BADGES["stay"])
+        text = self._elide(_t(text), font, 260)
+        w = font.measure(text) + 16
+        round_rect(self.cv, x2 - w, yc - 10, x2, yc + 10, 8, fill=k.c(bg),
+                   outline=k.c("border") if kind == "stay" else "")
+        self.cv.create_text(x2 - w / 2, yc, text=text, fill=k.c(fg), font=font)
+        return x2 - w
+
+    def _draw(self):
+        self._pending = False
+        cv, k = self.cv, self.kit
+        cv.delete("all")
+        self._hits = []
+        W = max(cv.winfo_width(), 200)
+        f_head, f_line, f_badge = k.fonts.body_bold, k.fonts.small, k.fonts.caption
+        if not self.cards:
+            cv.create_text(W / 2, 60, text=self.empty_text, fill=k.c("muted"), font=f_line, width=W - 60)
+            cv.configure(scrollregion=(0, 0, W, 120))
+            return
+        y = 8
+        for ci, c in enumerate(self.cards):
+            files = c.get("files") or []
+            body = (1 if c.get("to") else 0) + len(files) if c.get("open") else 0
+            h = self.HEAD_H + (body * self.LINE_H + 10 if body else 0)
+            round_rect(cv, 8, y, W - 8, y + h, self.R, fill=k.c("surface2"), outline=k.c("border"))
+            yc = y + self.HEAD_H / 2
+            x = 22
+            if c.get("checked") is not None:             # a tick only where something would move
+                on = bool(c["checked"])
+                round_rect(cv, x, yc - 9, x + 18, yc + 9, 4, fill=k.c("accent_fill") if on else k.c("surface"),
+                           outline="" if on else k.c("border_strong"))
+                if on:
+                    cv.create_line(x + 4, yc, x + 8, yc + 4, x + 14, yc - 4, fill=k.c("on_accent"), width=2,
+                                   capstyle="round", joinstyle="round")
+            cx = x + 32
+            if c.get("open"):                            # a chevron pointing down, else right
+                cv.create_line(cx - 4, yc - 2, cx, yc + 2, cx + 4, yc - 2, fill=k.c("muted"), width=2,
+                               capstyle="round", joinstyle="round")
+            else:
+                cv.create_line(cx - 2, yc - 4, cx + 2, yc, cx - 2, yc + 4, fill=k.c("muted"), width=2,
+                               capstyle="round", joinstyle="round")
+            text, kind = c.get("badge") or ("", "stay")
+            left = self._badge(W - 22, yc, text, kind, f_badge) if text else W - 22
+            cv.create_text(cx + 14, yc, text=self._elide(c.get("title", ""), f_head, left - cx - 30), anchor="w",
+                           fill=k.c("text"), font=f_head)
+            self._hits.append((y, y + self.HEAD_H, "head", ci, None))
+            if body:
+                yy = y + self.HEAD_H
+                cv.create_line(20, yy, W - 20, yy, fill=k.c("border"))
+                yy += 5
+                x0 = cx + 14
+                if c.get("to"):
+                    lab = _t("Folder afterwards") + ":  "
+                    cv.create_text(x0, yy + self.LINE_H / 2, text=lab, anchor="w", fill=k.c("muted"), font=f_line)
+                    lw = f_line.measure(lab)
+                    cv.create_text(x0 + lw, yy + self.LINE_H / 2, text=self._elide(c["to"], f_line, W - x0 - lw - 30),
+                                   anchor="w", fill=k.c("text"), font=f_line)
+                    yy += self.LINE_H
+                for fi, (old, new, btext, bkind, _detail) in enumerate(files):
+                    ym = yy + self.LINE_H / 2
+                    bl = self._badge(W - 22, ym, btext, bkind, f_badge) if btext else W - 22
+                    span = bl - x0 - 12
+                    if new:
+                        half = (span - 24) / 2
+                        cv.create_text(x0, ym, text=self._elide(old, f_line, half), anchor="w", fill=k.c("muted"),
+                                       font=f_line)
+                        draw_icon(cv, "arrow-right", x0 + half + 4, ym - 7, 14, k.c("faint"))
+                        cv.create_text(x0 + half + 24, ym, text=self._elide(new, f_line, half), anchor="w",
+                                       fill=k.c("text"), font=f_line)
+                    else:
+                        cv.create_text(x0, ym, text=self._elide(old, f_line, span), anchor="w", fill=k.c("muted"),
+                                       font=f_line)
+                    self._hits.append((yy, yy + self.LINE_H, "file", ci, fi))
+                    yy += self.LINE_H
+            y += h + self.GAP
+        cv.configure(scrollregion=(0, 0, W, y + 8))
+
+    def _click(self, e):
+        self.cv.focus_set()
+        y = self.cv.canvasy(e.y)
+        for y1, y2, kind, ci, fi in self._hits:
+            if y1 <= y < y2:
+                c = self.cards[ci]
+                if kind == "head":
+                    if c.get("checked") is not None and e.x < 50:     # the tick and the space around it
+                        c["checked"] = not c["checked"]
+                        if self.on_toggle:
+                            self.on_toggle(c["key"], c["checked"])
+                    else:
+                        c["open"] = not c.get("open")
+                    self._schedule()
+                elif self.on_detail:
+                    self.on_detail(c, c["files"][fi])
+                return "break"
+
+
 class QueueList(tk.Frame):
     ROW_H = 50
 

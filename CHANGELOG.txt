@@ -34,11 +34,12 @@ AUTO-ORGANIZE
   - Packages and images already named by this app are read from their
     names, and archives inside a game's folder are not opened; reads
     that take longer than 2 s are listed in the log.
-  - The Organize preview is a tree: one row per game with what happens to
-    it, opened it shows every file now and afterwards. Ticks are per
-    game, columns sort by a click on the header, the view scrolls
-    sideways, "Only changes" hides games already in place, and the full
-    reason of a row shows below the list.
+  - The Organize preview shows one card per game: a tick, the game, and
+    what happens to it. A click on the tick selects, a click on the rest
+    of the head opens the card: the folder afterwards and every file with
+    its old and new name, relative to the folder. A sort menu (name A to
+    Z, Z to A, changes first), "Open all", "Close all" and "Only changes"
+    sit below; a click on a file shows its full path and reason.
 
 ────────────────────────────────────────────────────────────────────────
   v2.7.9

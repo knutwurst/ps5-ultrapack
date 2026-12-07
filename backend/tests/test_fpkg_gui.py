@@ -3698,9 +3698,12 @@ try:
     ok("organize.view-opens", app._view == "organize" and _ov.root_var.get() == str(_org), _ov.root_var.get())
     app.output_var.set(str(OUT))
     _ov.scan(); pump(lambda: not _ov._busy, timeout=60.0); root.update()
-    _rows = [_ov.tree.item(i, "values") for i in _ov.tree.get_children()]
-    ok("organize.scan-no-clutter", [r_[1].replace("\\", "/") for r_ in _rows] == ["Some.Release", "Some.Release/x.ffpfsc"]
-       and len(_ov._checked) == 2 and all("LibProsperoPKG [PPSA99099]" in r_[2] for r_ in _rows), str(_rows))
+    _cards = _ov.cards.cards
+    _files = [(f[0], f[1]) for f in _cards[0]["files"]] if len(_cards) == 1 else []
+    ok("organize.scan-no-clutter", len(_cards) == 1 and _ov._checked == {"PPSA99099"}
+       and _cards[0]["to"] == "LibProsperoPKG [PPSA99099] [v01.000.000]"
+       and _files == [("x.ffpfsc", "LibProsperoPKG [PPSA99099] [v01.000] [fw2.00].ffpfsc"), ("info.nfo", "")],
+       f"{[(c['title'], c['to']) for c in _cards]} {_files}")
     _ov.apply(); pump(lambda: not _ov._busy, timeout=60.0); pump(lambda: not _ov._busy, timeout=60.0); root.update()
     _t = "LibProsperoPKG [PPSA99099] [v01.000.000]"
     _after = sorted(x.name for x in _org.iterdir())
