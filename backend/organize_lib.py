@@ -42,6 +42,7 @@ class Entry:
     parts: list = field(default_factory=list)
     note: str = ""                  # why the game could not be read
     ps4: object = None              # ps4pkg.Ps4Identity
+    folder_tid: str = ""            # the title id of the nearest folder whose name carries one
 
     @property
     def known(self) -> bool:
@@ -65,6 +66,7 @@ class Move:
 class Stay:
     path: Path
     reason: str
+    group: str = ""                 # the game it belongs to, '' when unknown
 
 
 @dataclass
@@ -73,6 +75,9 @@ class Plan:
     moves: list
     stays: list
     in_place: int = 0               # entries already where they belong
+    along: list = field(default_factory=list)   # Stay-shaped: unread or extra, travels with its renamed folder
+    kept: list = field(default_factory=list)    # Stay-shaped: already named and placed right
+    labels: dict = field(default_factory=dict)  # title id: the game's title, for the preview
 
 
 def _say(on_line, text):
@@ -177,14 +182,69 @@ def name_role(path, root=None) -> str:
     return role
 
 
-def scan(root, identify: Callable, on_progress=None) -> tuple[list[Entry], list[Path]]:
-    """identify(path, kind) gives a dict or None; if it raises, the message becomes the note"""
+def folder_tid(path, root) -> str:
+    """title id of the nearest folder below root whose name carries one"""
+    for d in _below(Path(path), Path(root)):
+        m = _TAG.search(d.name)
+        if m:
+            return m.group(1).upper()
+    return ""
+
+
+# what this app writes: '<Title> [PPSA12345] [v01.002] [fw9.00].pkg', also ' UPDATE' and ' DLC <name>'
+_CANON_FILE = re.compile(r"^(?P<title>.+?)(?P<dlc> DLC .+?)? \[(?P<tid>PPSA\d{5})\](?P<upd> UPDATE| BACKPORT)?"
+                         r"(?: \[fw(?P<fw0>\d{1,2}\.\d{2})\])? \[v(?P<ver>\d{1,2}\.\d{2,3}(?:\.\d{2,3})?)\]"
+                         r"(?: \[fw(?P<fw>\d{1,2}\.\d{2})\])?$", re.I)
+_CANON_DIR = re.compile(r"^(?P<title>.+?) \[(?P<tid>PPSA\d{5})\] \[v(?P<ver>\d{1,2}\.\d{2,3}(?:\.\d{2,3})?)\]$", re.I)
+
+
+def ident_from_name(path, kind: str) -> Optional[dict]:
+    """a package or image this app named and placed already: read from its names, nothing opened"""
+    path = Path(path)
+    if kind not in ("pkg", "ffpfs", "ffpfsc", "exfat", "ffpkg"):
+        return None
+    f = _CANON_FILE.match(path.stem)
+    if not f:
+        return None
+    folder = path.parent.parent if path.parent.name.lower() == uc.PS4_DLC_PACK.lower() else path.parent
+    d = _CANON_DIR.match(folder.name)
+    if not d or d.group("tid").upper() != f.group("tid").upper():
+        return None
+    ver = f.group("ver")
+    if d.group("ver").startswith(ver) and not f.group("dlc") and not f.group("upd"):
+        ver = d.group("ver")                          # the folder keeps the full version
+    role = "dlc" if f.group("dlc") else (f.group("upd") or "").strip().lower() or "game"
+    title = d.group("title")
+    if f.group("dlc"):
+        title = f"{title} - {f.group('dlc').strip()[4:].strip()}"   # ' DLC Skin': the add-on's own name
+    return {"title": title, "title_id": f.group("tid").upper(), "version": ver,
+            "fw": f.group("fw") or f.group("fw0") or "", "role": role, "platform": "ps5"}
+
+
+SLOW_READ = 2.0                                       # seconds: a read this slow is reported
+
+
+def scan(root, identify: Callable, on_progress=None, on_slow=None) -> tuple[list[Entry], list[Path]]:
+    """identify(path, kind) gives a dict or None; if it raises, the message becomes the note.
+    Named packages and archives inside a game folder are not opened."""
+    import time
     entries, companions = walk(root)
     for n, e in enumerate(entries, 1):
-        try:
-            got = identify(e.path, e.kind)
-        except Exception as ex:                       # noqa: BLE001 - a reader's failure is a note
-            got, e.note = None, str(ex) or ex.__class__.__name__
+        e.folder_tid = folder_tid(e.path, root)
+        got = None
+        if e.kind == "archive" and e.folder_tid:
+            e.note = "an archive inside the game's folder, it goes along with the folder"
+        else:
+            got = ident_from_name(e.path, e.kind)
+            if got is None:
+                t0 = time.monotonic()
+                try:
+                    got = identify(e.path, e.kind)
+                except Exception as ex:               # noqa: BLE001 - a reader's failure is a note
+                    got, e.note = None, str(ex) or ex.__class__.__name__
+                took = time.monotonic() - t0
+                if on_slow and took >= SLOW_READ:
+                    on_slow(took, e.path)
         if got and got.get("title_id"):
             e.title = str(got.get("title") or "")
             e.title_id = str(got["title_id"]).upper()
@@ -245,12 +305,27 @@ def _lib_item(e: Entry) -> uc.LibItem:
 def plan(root, entries: list[Entry], companions: list[Path]) -> Plan:
     root = Path(root)
     moves: list[Move] = []
-    stays: list[Stay] = [Stay(e.path, e.note or "no game metadata found") for e in entries if not e.known]
-    unclear = {e.path.parent for e in entries if e.kind == "archive" and not e.known}
+    stays: list[Stay] = []
+    along: list[Stay] = []
+    kept: list[Stay] = []
+    for e in entries:
+        if not e.folder_tid:
+            e.folder_tid = folder_tid(e.path, root)
+    # an unread entry in a folder named after a game belongs to that game: it never splits the folder
+    unclear = {e.path.parent for e in entries if e.kind == "archive" and not e.known and not e.folder_tid}
     titles_below: dict[Path, set] = defaultdict(set)
     for e in entries:
         for d in _below(e.path, root):
-            titles_below[d].add(e.title_id if e.known else "?")
+            t = e.title_id if e.known else (e.folder_tid or "?")
+            tag = _TAG.search(d.name)
+            if e.known and tag and tag.group(1).upper() != t:
+                continue                              # another game in a game's folder moves out to its own
+            titles_below[d].add(t)
+    moving_home: dict[str, tuple] = {}
+
+    def game_folder(p: Path):
+        """the nearest folder below root whose name carries a title id"""
+        return next((d for d in _below(p, root) if _TAG.search(d.name)), None)
     by_title: dict[str, list[Entry]] = defaultdict(list)
     for e in entries:
         if e.known:
@@ -281,9 +356,18 @@ def plan(root, entries: list[Entry], companions: list[Path]) -> Plan:
         # str(): Windows compares paths without case, and a new spelling is a rename
         if home is not None and str(home) != str(title_dir):
             if title_dir.exists() and not _same_entry(home, title_dir):
-                home = None                                   # the name is taken: no rename, single moves
+                stays.append(Stay(home, f"{title_dir.name} exists already; the two folders are not merged", tid))
+                home = None                                   # the name is taken: no rename, and no single moves
             else:
                 moves.append(Move(home, title_dir, tid, label, is_dir=True))
+                moving_home[tid] = (home, title_dir)
+
+        def pulled_out(p: Path, home=home, tid=tid) -> bool:
+            """p would leave its own game's folder while the folder stays: never split one game's things"""
+            gf = game_folder(p)
+            if gf is None or _TAG.search(gf.name).group(1).upper() != tid:
+                return False                          # loose, or another game's folder: it moves to its own
+            return home is None or not (gf == home or home in gf.parents)
 
         def now(p: Path, home=home, title_dir=title_dir) -> Path:
             """where p is once the home folder has its new name"""
@@ -296,10 +380,16 @@ def plan(root, entries: list[Entry], companions: list[Path]) -> Plan:
             dst_dir = title_dir / sub if sub else title_dir
             if e.kind == "archive":
                 if e.path.parent in unclear:
-                    stays.extend(Stay(p, "it is not clear which game the archives here belong to") for p in e.paths)
+                    stays.extend(Stay(p, "it is not clear which game the archives here belong to", tid)
+                                 for p in e.paths)
                     continue
                 if home is not None and home in e.path.parents:
                     in_place += 1                             # travels with its folder, name kept
+                    (along if tid in moving_home else kept).extend(Stay(p, "", tid) for p in e.paths)
+                    continue
+                if pulled_out(e.path):
+                    stays.extend(Stay(p, "its game folder stays as it is; only whole folders move", tid)
+                                 for p in e.paths)
                     continue
                 for p in e.paths:
                     moves.append(Move(p, title_dir / p.name, tid, label))
@@ -307,17 +397,34 @@ def plan(root, entries: list[Entry], companions: list[Path]) -> Plan:
             dst = dst_dir / name
             if str(now(e.path)) == str(dst):
                 in_place += 1
+                (along if tid in moving_home and e.path != home else kept).append(Stay(e.path, "", tid))
+                continue
+            if pulled_out(e.path):
+                stays.append(Stay(e.path, "its game folder stays as it is; only whole folders move", tid))
                 continue
             moves.append(Move(e.path, dst, tid, label, is_dir=e.kind == "folder"))
         # companions in a one-game folder go along; the home itself moves as a whole
         for top in tops:
-            if top == home:
-                continue
+            if top == home or _TAG.search(top.name):
+                continue                                      # a second folder named after the game stays whole
             for c in companions:
                 if top == c.parent or top in c.parents:
                     moves.append(Move(c, title_dir / c.relative_to(top), tid, label, is_dir=c.is_dir()))
+    # unread entries: along with their renamed game folder, else they stay where they are
+    for e in entries:
+        if e.known:
+            continue
+        mh = moving_home.get(e.folder_tid)
+        if mh and (mh[0] in e.path.parents):
+            along.extend(Stay(p, e.note, e.folder_tid) for p in e.paths)
+        else:
+            stays.extend(Stay(p, e.note or "no game metadata found", e.folder_tid) for p in e.paths)
     # in a shared folder a companion goes along only if its name ties it to one game
     owned = {m.src for m in moves}
+    for c in companions:
+        for tid, (home_dir, _td) in moving_home.items():
+            if home_dir in c.parents:
+                along.append(Stay(c, "", tid))
     titles_in: dict[Path, dict] = defaultdict(dict)
     for e in entries:
         if e.known:
@@ -339,8 +446,12 @@ def plan(root, entries: list[Entry], companions: list[Path]) -> Plan:
             stays.append(Stay(c, "not tied to one game by its name"))
         elif title_dirs[hits[0]] != c.parent:
             tid = hits[0]
+            gf = game_folder(c)
+            if gf is not None and _TAG.search(gf.name).group(1).upper() == tid:
+                stays.append(Stay(c, "its game folder stays as it is; only whole folders move", tid))
+                continue
             moves.append(Move(c, title_dirs[tid] / c.name, tid, labels[tid], is_dir=c.is_dir()))
-    return _drop_conflicts(Plan(root, moves, stays, in_place))
+    return _drop_conflicts(Plan(root, moves, stays, in_place, along, kept, labels))
 
 
 def _same_entry(a: Path, b: Path) -> bool:
@@ -370,29 +481,35 @@ def _drop_conflicts(p: Plan) -> Plan:
         twins = seen[str(m.dst).lower()]
         if len(twins) > 1:
             others = ", ".join(t.src.name for t in twins if t is not m)
-            stays.append(Stay(m.src, f"would get the same name as {others}"))
+            stays.append(Stay(m.src, f"would get the same name as {others}", m.group))
             continue
         occupant = now(m.dst)
         if os.path.lexists(occupant) and occupant not in srcs and not _same_entry(occupant, m.src):
-            stays.append(Stay(m.src, f"{m.dst.name} already exists"))
+            stays.append(Stay(m.src, f"{m.dst.name} already exists", m.group))
             continue
         keep.append(m)
-    return Plan(p.root, keep, stays, p.in_place)
+    return Plan(p.root, keep, stays, p.in_place, p.along, p.kept, p.labels)
 
 
 def plan_to_json(p: Plan) -> dict:
     return {"root": str(p.root), "in_place": p.in_place,
             "moves": [{"src": str(m.src), "dst": str(m.dst), "group": m.group, "label": m.label, "is_dir": m.is_dir}
                       for m in p.moves],
-            "stays": [{"path": str(s.path), "reason": s.reason} for s in p.stays]}
+            "stays": [{"path": str(s.path), "reason": s.reason, "group": s.group} for s in p.stays],
+            "along": [{"path": str(s.path), "reason": s.reason, "group": s.group} for s in p.along],
+            "kept": [{"path": str(s.path), "group": s.group} for s in p.kept],
+            "labels": dict(p.labels)}
 
 
 def plan_from_json(d: dict) -> Plan:
     return Plan(Path(d["root"]),
                 [Move(Path(m["src"]), Path(m["dst"]), m.get("group", ""), m.get("label", ""), bool(m.get("is_dir")))
                  for m in d.get("moves", [])],
-                [Stay(Path(s["path"]), s.get("reason", "")) for s in d.get("stays", [])],
-                int(d.get("in_place", 0)))
+                [Stay(Path(s["path"]), s.get("reason", ""), s.get("group", "")) for s in d.get("stays", [])],
+                int(d.get("in_place", 0)),
+                [Stay(Path(s["path"]), s.get("reason", ""), s.get("group", "")) for s in d.get("along", [])],
+                [Stay(Path(s["path"]), "", s.get("group", "")) for s in d.get("kept", [])],
+                dict(d.get("labels") or {}))
 
 
 def _drop_sidecar(p: Path) -> None:

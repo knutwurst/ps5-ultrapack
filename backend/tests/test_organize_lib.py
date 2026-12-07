@@ -546,6 +546,58 @@ class Journals(unittest.TestCase):
             self.assertEqual(ol.journals(folder)[0], b)
 
 
+class WholeFolders(Tree):
+    # 2026-12-07: an unreadable file in a game folder made the plan pull the rest out into a second folder
+    def test_an_unreadable_file_travels_with_its_renamed_folder(self):
+        self.put("Old Alpha [PPSA00001] [v00.900]/g.ffpfsc", A)
+        self.put("Old Alpha [PPSA00001] [v00.900]/UP0000-PPSA00001_00-ODD.pkg", text="not json")
+        self.put("Old Alpha [PPSA00001] [v00.900]/Addon/extra.part1.rar", text="?")
+        p, res = self.organize()
+        self.assertEqual(res["failed"], [])
+        self.assertEqual(self.tree(), sorted([f"{FA}/Alpha Game [PPSA00001] [v01.000].ffpfsc",
+                                              f"{FA}/UP0000-PPSA00001_00-ODD.pkg", f"{FA}/Addon/extra.part1.rar"]))
+        self.assertEqual({s.path.name for s in p.along}, {"UP0000-PPSA00001_00-ODD.pkg", "extra.part1.rar"})
+        self.assertEqual(p.stays, [])
+
+    def test_another_game_moves_out_and_the_folder_stays_its_games(self):
+        self.put("Alpha [PPSA00001]/g.ffpfsc", A); self.put("Alpha [PPSA00001]/b.ffpfsc", B)
+        self.put("Alpha [PPSA00001]/odd.pkg", text="?"); self.put("Alpha [PPSA00001]/notes.txt")
+        p, res = self.organize()
+        self.assertEqual(res["failed"], [])
+        self.assertEqual(self.tree(), sorted([f"{FA}/Alpha Game [PPSA00001] [v01.000].ffpfsc", f"{FA}/odd.pkg",
+                                              f"{FA}/notes.txt", f"{FB}/Beta Game [PPSA00002] [v01.000].ffpfsc"]))
+
+    def test_a_taken_name_is_no_merge(self):
+        self.put(f"{FA}/x.txt"); self.put("Other Alpha [PPSA00001]/g.ffpfsc", A)
+        self.put("Other Alpha [PPSA00001]/odd.pkg", text="?")
+        before = self.snapshot()
+        p, res = self.organize()
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue(any("not merged" in s.reason for s in p.stays))
+
+    def test_named_packages_are_not_opened_and_addon_archives_not_read(self):
+        self.put(f"{FA}/Alpha Game [PPSA00001] [v01.000] [fw4.00].pkg", text="never read")
+        self.put(f"{FA}/Alpha Game DLC Skin [PPSA00001] [v01.000].pkg", text="never read")
+        self.put(f"{FA}/Addon/x.rar", text="never read")
+        opened = []
+        entries, comps = ol.scan(self.root, lambda path, kind: opened.append(path.name))
+        self.assertEqual(opened, [])
+        got = {e.path.name: (e.title_id, e.role, e.version, e.fw) for e in entries if e.known}
+        self.assertEqual(got, {"Alpha Game [PPSA00001] [v01.000] [fw4.00].pkg": ("PPSA00001", "game", "01.000.000", "4.00"),
+                               "Alpha Game DLC Skin [PPSA00001] [v01.000].pkg": ("PPSA00001", "dlc", "01.000", "")})
+        p = ol.plan(self.root, entries, comps)
+        self.assertEqual(p.moves, [])
+
+    def test_the_plan_lists_what_goes_along_and_what_is_kept(self):
+        self.put("Release/g.ffpfsc", A); self.put("Release/info.nfo")
+        self.put(f"{FB}/Beta Game [PPSA00002] [v01.000].ffpfsc", B)
+        d = ol.plan_to_json(self.run_plan())
+        self.assertEqual([(Path(x["path"]).name, x["group"]) for x in d["kept"]],
+                         [("Beta Game [PPSA00002] [v01.000].ffpfsc", "PPSA00002")])
+        back = ol.plan_from_json(d)
+        self.assertEqual(len(back.kept), 1)
+
+
 class FirmwareFromName(unittest.TestCase):
     # 2026-12-07: scanning 182 entries took ages, each package's eboot.bin was read for its firmware
     def test_a_fw_tag_in_the_name_spares_the_eboot_read(self):

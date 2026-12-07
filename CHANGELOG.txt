@@ -24,6 +24,21 @@ AUTO-ORGANIZE
     the slowest read for almost every entry.
   - The Scan button in Organize turns into Cancel while a scan runs. It
     stops the scan and its package tool; nothing is moved.
+  - Organize never splits one game's things across two folders. A game
+    folder is renamed as a whole, with every file in it, readable or not,
+    or it is left as it is. An unreadable file in a folder named after a
+    game counts as that game's and goes along. Another readable game in
+    the folder moves out into its own folder. Before, one unreadable file
+    made the plan pull the readable files out into a new folder and leave
+    the rest behind.
+  - Packages and images already named by this app are read from their
+    names, and archives inside a game's folder are not opened; reads
+    that take longer than 2 s are listed in the log.
+  - The Organize preview is a tree: one row per game with what happens to
+    it, opened it shows every file now and afterwards. Ticks are per
+    game, columns sort by a click on the header, the view scrolls
+    sideways, "Only changes" hides games already in place, and the full
+    reason of a row shows below the list.
 
 ────────────────────────────────────────────────────────────────────────
   v2.7.9

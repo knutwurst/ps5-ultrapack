@@ -356,7 +356,8 @@ def _organize_main(args) -> int:
             print(f"[ERROR] not a folder: {root}", flush=True)
             return 1
         entries, companions = organize_lib.scan(
-            root, _organize_identify(), on_progress=lambda n, t, name: out(f"ORGANIZE_PROGRESS: {n}/{t} {name}"))
+            root, _organize_identify(), on_progress=lambda n, t, name: out(f"ORGANIZE_PROGRESS: {n}/{t} {name}"),
+            on_slow=lambda secs, path: out(f"ORGANIZE_SLOW: {secs:.1f} s {path}"))
         data = organize_lib.plan_to_json(organize_lib.plan(root, entries, companions))
         if args.organize_plan:
             organize_lib._write_json(Path(args.organize_plan), data)

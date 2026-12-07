@@ -6967,8 +6967,10 @@ class OrganizeView:
         self._q = queue.Queue()
         self._busy = False
         self._plan = None
-        self._checked: set[int] = set()
-        self._iid_move: dict[str, int] = {}
+        self._checked: set[str] = set()           # the games (title ids) whose moves Apply runs
+        self._iid_group: dict[str, str] = {}
+        self._iid_detail: dict[str, str] = {}
+        self._sort = ("#0", False)
         self.plan_file = Path(APP_DIR) / "organize_plan.json"
         self.journal_dir = Path(APP_DIR) / "organize-undo"        # one journal per Apply: Undo goes back step by step
         self.legacy_journal = Path(APP_DIR) / "organize_journal.json"
@@ -7000,19 +7002,36 @@ class OrganizeView:
         _pal = style_tree(v, "Org.Treeview", self.app.kit)
         tframe = ctk.CTkFrame(v, fg_color=PANEL, corner_radius=8)
         tframe.grid(row=4, column=0, sticky="nsew", padx=18, pady=(0, 6))
-        self.tree = ttk.Treeview(tframe, columns=("game", "src", "dst"), style="Org.Treeview", selectmode="browse")
-        for col, text, w in (("#0", "", 34), ("game", "Game", 170), ("src", "Now", 330), ("dst", "Becomes", 330)):
-            self.tree.heading(col, text=text, anchor="w")
-            self.tree.column(col, width=round(w * ui_kit.SCALE), minwidth=round((30 if col == "#0" else 80) * ui_kit.SCALE),
-                             stretch=col != "#0", anchor="w")
+        # one row per game, opened it shows every file: where it is now and where it goes
+        self.tree = ttk.Treeview(tframe, columns=("action", "src", "dst"), style="Org.Treeview", selectmode="browse")
+        for col, text, w in (("#0", "Game", 280), ("action", "What happens", 230), ("src", "Now", 420),
+                             ("dst", "Afterwards", 420)):
+            self.tree.heading(col, text=text, anchor="w", command=lambda c=col: self._sort_by(c))
+            self.tree.column(col, width=round(w * ui_kit.SCALE), minwidth=round(80 * ui_kit.SCALE),
+                             stretch=False, anchor="w")       # fixed widths: the view scrolls sideways
         self.tree.tag_configure("stay", foreground=_pal["muted"])
         watch_tree_theme(self.tree, "Org.Treeview", self.app.kit, lambda pal: self.tree.tag_configure("stay", foreground=pal["muted"]))
         vsb = ThinScrollbar(tframe, self.tree.yview)
-        self.tree.configure(yscrollcommand=vsb.set)
-        self.tree.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=6)
-        vsb.pack(side="right", fill="y", pady=6)
+        hsb = ctk.CTkScrollbar(tframe, orientation="horizontal", command=self.tree.xview, height=12)
+        self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        tframe.grid_columnconfigure(0, weight=1)
+        tframe.grid_rowconfigure(0, weight=1)
+        self.tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=(6, 0))
+        vsb.grid(row=0, column=1, sticky="ns", pady=(6, 0))
+        hsb.grid(row=1, column=0, sticky="ew", padx=(6, 0), pady=(2, 6))
         self.tree.bind("<Button-1>", self._click)
         self.tree.bind("<space>", lambda _e: self._toggle(self.tree.focus()))
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._show_detail())
+        self.tree.bind("<Shift-MouseWheel>", lambda e: (self.tree.xview_scroll(-1 if e.delta > 0 else 1, "units"),
+                                                        "break")[1])
+        self._swipe = [0.0, 0.0]
+        try:
+            self.tree.bind("<TouchpadScroll>", self._touchpad)
+        except tk.TclError:
+            pass  # Tk 8.6
+        self.detail_var = TextVar(value="")
+        ctk.CTkLabel(v, textvariable=self.detail_var, text_color=MUTED, anchor="w", justify="left",
+                     wraplength=900).grid(row=6, column=0, sticky="ew", padx=18, pady=(0, 4))
         bottom = ctk.CTkFrame(v, fg_color="transparent")
         bottom.grid(row=5, column=0, sticky="ew", padx=18, pady=(0, 14))
         ctk.CTkButton(bottom, text="Select all", width=90, fg_color=BTN, hover_color=BTN_HOVER, text_color=WHITE,
@@ -7020,6 +7039,10 @@ class OrganizeView:
         ctk.CTkButton(bottom, text="Select none", width=90, fg_color=BTN, hover_color=BTN_HOVER, text_color=WHITE,
                       border_width=1, border_color=BTN_BORDER, command=lambda: self._select_all(False)).pack(
             side="left", padx=(6, 0))
+        self.changes_only_var = tk.BooleanVar(value=False)
+        ctk.CTkCheckBox(bottom, text="Only changes", variable=self.changes_only_var, command=self._render,
+                        checkbox_width=18, checkbox_height=18, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                        text_color=WHITE).pack(side="left", padx=(14, 0))
         self.apply_btn = ctk.CTkButton(bottom, text="Apply", width=120, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                                        text_color=ON_ACCENT, command=self.apply, state="disabled")
         self.apply_btn.pack(side="right")
@@ -7039,7 +7062,7 @@ class OrganizeView:
             self.scan()
 
     def _refresh_buttons(self):
-        n = len(self._checked)
+        n = len(self._selected_moves())
         queue_runs = bool(getattr(self.app, "_batch_running", False))
         busy = self._busy or queue_runs
         self.apply_btn.configure(text=(tr("Apply when the queue is done") if queue_runs and n else
@@ -7054,34 +7077,147 @@ class OrganizeView:
         root = (self._plan or {}).get("root", "")
         return p[len(root):].lstrip("/\\") if root and p.startswith(root) else p
 
+    UNASSIGNED = "?"
+
+    @staticmethod
+    def _short_reason(reason: str) -> str:
+        """a reader's raw error stays out of the list; the detail line below shows it"""
+        r = str(reason or "")
+        if "exception" in r.lower() or r.startswith("[error]") or "Traceback" in r:
+            return tr("unreadable")
+        return tr(r)
+
+    def _groups(self) -> dict:
+        """title id: {label, moves, along, kept, stays}; '?' holds what belongs to no game"""
+        plan = self._plan or {}
+        groups: dict = {}
+
+        def g(key):
+            return groups.setdefault(key or self.UNASSIGNED, {"label": "", "moves": [], "along": [], "kept": [],
+                                                              "stays": []})
+        for i, m in enumerate(plan.get("moves", [])):
+            grp = g(m.get("group"))
+            grp["label"] = grp["label"] or m.get("label", "")
+            grp["moves"].append((i, m))
+        for key in ("along", "kept", "stays"):
+            for x in plan.get(key, []):
+                g(x.get("group"))[key].append(x)
+        labels = plan.get("labels") or {}
+        for key, grp in groups.items():
+            if not grp["label"]:
+                grp["label"] = (tr("Not assigned to a game") if key == self.UNASSIGNED
+                                else labels.get(key) or key)
+        return groups
+
+    def _selected_moves(self) -> list:
+        plan = self._plan or {}
+        return [i for i, m in enumerate(plan.get("moves", [])) if (m.get("group") or self.UNASSIGNED) in self._checked]
+
+    def _group_row(self, key, grp) -> tuple:
+        moves = grp["moves"]
+        folder_move = next((m for _i, m in moves if m.get("is_dir") and Path(m["src"]).parent == Path(self._plan["root"])), None)
+        if folder_move is not None:
+            action = tr("Folder renamed, {n} change(s) in it", n=len(moves) - 1) if len(moves) > 1 else tr("Folder renamed")
+            now, after = self._rel(folder_move["src"]), self._rel(folder_move["dst"])
+        elif moves:
+            action = plural(len(moves), "1 item moves", "{n} items move")
+            now = self._rel(str(Path(moves[0][1]["src"]).parent)) or tr("(top level)")
+            after = self._rel(str(Path(moves[0][1]["dst"]).parent))
+        elif grp["stays"]:
+            action = tr("Stays: {why}", why=self._short_reason(grp["stays"][0].get("reason", "")))
+            now = self._rel(str(Path(grp["stays"][0]["path"]).parent)) or tr("(top level)")
+            after = ""
+        else:
+            action, after = tr("Already in place"), ""
+            items = grp["kept"] or grp["along"]
+            now = self._rel(str(Path(items[0]["path"]).parent)) if items else ""
+        return action, now, after
+
     def _render(self):
         self.tree.delete(*self.tree.get_children())
-        self._iid_move.clear()
-        plan = self._plan or {"moves": [], "stays": []}
-        for i, m in enumerate(plan["moves"]):
-            iid = self.tree.insert("", "end", text=self.CHECK if i in self._checked else self.UNCHECK,
-                                   values=(m.get("label", ""), self._rel(m["src"]), self._rel(m["dst"])))
-            self._iid_move[iid] = i
-        for st in plan["stays"]:
-            self.tree.insert("", "end", text="", tags=("stay",),
-                             values=("", self._rel(st["path"]), "stays: " + st["reason"]))
+        self._iid_group.clear()
+        self._iid_detail.clear()
+        if not self._plan:
+            self.detail_var.set("")
+            self._refresh_buttons()
+            return
+        rows = []
+        for key, grp in self._groups().items():
+            if self.changes_only_var.get() and not grp["moves"]:
+                continue
+            rows.append((key, grp, self._group_row(key, grp)))
+        col, rev = self._sort
+        idx = {"#0": None, "action": 0, "src": 1, "dst": 2}[col]
+        rows.sort(key=lambda r: (r[1]["label"] if idx is None else r[2][idx]).lower(), reverse=rev)
+        for key, grp, (action, now, after) in rows:
+            mark = (self.CHECK if key in self._checked else self.UNCHECK) if grp["moves"] else "  "
+            gid = self.tree.insert("", "end", text=f"{mark}  {grp['label']}", values=(action, now, after),
+                                   tags=() if grp["moves"] else ("stay",))
+            self._iid_group[gid] = key
+            home = next(((Path(m["src"]), Path(m["dst"])) for _i, m in grp["moves"]
+                         if m.get("is_dir") and Path(m["src"]).parent == Path(self._plan["root"])), None)
+            for _i, m in grp["moves"]:
+                src, dst = Path(m["src"]), Path(m["dst"])
+                if home is not None and home[0] in src.parents:
+                    src = home[1] / src.relative_to(home[0])     # where it is once its folder has the new name
+                self.tree.insert(gid, "end", text="", values=(tr("renamed") if src.parent == dst.parent
+                                                              else tr("moves"), self._rel(m["src"]), self._rel(m["dst"])))
+            for x in grp["along"]:
+                iid = self.tree.insert(gid, "end", text="", tags=("stay",),
+                                       values=(tr("goes along unchanged"), self._rel(x["path"]), ""))
+                if x.get("reason"):
+                    self._iid_detail[iid] = x["reason"]
+            for x in grp["kept"]:
+                self.tree.insert(gid, "end", text="", tags=("stay",),
+                                 values=(tr("already right"), self._rel(x["path"]), ""))
+            for x in grp["stays"]:
+                iid = self.tree.insert(gid, "end", text="", tags=("stay",),
+                                       values=(tr("Stays: {why}", why=self._short_reason(x.get("reason", ""))),
+                                               self._rel(x["path"]), ""))
+                self._iid_detail[iid] = x.get("reason", "")
         self._refresh_buttons()
 
+    def _sort_by(self, col):
+        cur, rev = self._sort
+        self._sort = (col, not rev if cur == col else False)
+        self._render()
+
+    def _show_detail(self):
+        iid = self.tree.focus()
+        why = self._iid_detail.get(iid, "")
+        vals = self.tree.item(iid, "values") if iid else ()
+        self.detail_var.set((f"{vals[1]}: {why}" if why and len(vals) > 1 else why) if iid else "")
+
+    def _touchpad(self, event):
+        dx, dy = unpack_touchpad_delta(event.delta)
+        self._swipe[0] -= dx
+        self._swipe[1] -= dy
+        for i, view in ((0, self.tree.xview_scroll), (1, self.tree.yview_scroll)):
+            steps = int(self._swipe[i] / 20)
+            if steps:
+                self._swipe[i] -= steps * 20
+                view(steps, "units")
+        return "break"
+
     def _toggle(self, iid):
-        i = self._iid_move.get(iid)
-        if i is None:
+        key = self._iid_group.get(iid)
+        if key is None or not self._groups().get(key, {}).get("moves"):
             return
-        self._checked.symmetric_difference_update({i})
-        self.tree.item(iid, text=self.CHECK if i in self._checked else self.UNCHECK)
+        self._checked.symmetric_difference_update({key})
+        grp = self._groups()[key]
+        mark = self.CHECK if key in self._checked else self.UNCHECK
+        self.tree.item(iid, text=f"{mark}  {grp['label']}")
         self._refresh_buttons()
 
     def _click(self, e):
-        if self.tree.identify_column(e.x) == "#0" and self.tree.identify_region(e.x, e.y) in ("tree", "cell"):
-            self._toggle(self.tree.identify_row(e.y))
-            return "break"
+        if self.tree.identify_region(e.x, e.y) == "tree" and self.tree.identify_row(e.y) in self._iid_group:
+            bbox = self.tree.bbox(self.tree.identify_row(e.y), "#0")
+            if bbox and e.x < bbox[0] + round(48 * ui_kit.SCALE):    # the box, not the whole name
+                self._toggle(self.tree.identify_row(e.y))
+                return "break"
 
     def _select_all(self, on: bool):
-        self._checked = set(range(len((self._plan or {}).get("moves", [])))) if on else set()
+        self._checked = {k for k, grp in self._groups().items() if grp["moves"]} if on else set()
         self._render()
 
     def _run(self, kind, args):
@@ -7164,7 +7300,10 @@ class OrganizeView:
             self.status_var.set(tr("Scan failed: {err}", err=err))
             self.app.log("ERROR", f"Organize: scan failed: {err}")
             return
-        self._checked = set(range(len(self._plan["moves"])))
+        self._checked = {k for k, grp in self._groups().items() if grp["moves"]}
+        for ln in lines:
+            if ln.startswith("ORGANIZE_SLOW: "):
+                self.app.log("INFO", "Organize: slow read, " + ln[len("ORGANIZE_SLOW: "):])
         moves, stays, ok = len(self._plan["moves"]), len(self._plan["stays"]), self._plan.get("in_place", 0)
         summary = (tr("{moves} to move", moves=moves) if moves else "Nothing to move") + tr(", {ok} already in place", ok=ok) \
             + (tr(", {stays} staying (see why below)", stays=stays) if stays else "") + "."
@@ -7172,12 +7311,12 @@ class OrganizeView:
         self._render()
 
     def apply(self):
-        if not self._plan or not self._checked or self._busy:
+        if not self._plan or not self._selected_moves() or self._busy:
             return
         if getattr(self.app, "_batch_running", False):
             messagebox.showinfo("Organize", "Wait until the queue has finished.", parent=self.app.root)
             return
-        only = ",".join(str(i) for i in sorted(self._checked))
+        only = ",".join(str(i) for i in self._selected_moves())
         self.status_var.set("Moving…")
         journal = _organize_module().new_journal_path(self.journal_dir)
         self._run("apply", ("--organize-apply", "--organize-plan", str(self.plan_file),
