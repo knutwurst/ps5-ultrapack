@@ -6,6 +6,17 @@
   v2.7.9
 ────────────────────────────────────────────────────────────────────────
 
+WINDOW
+
+  - Start no longer freezes the window while it reads an archive. Before a
+    job starts, the app reads the archive parts, their headers and the
+    game's name; on a busy drive that held the window for 6 s and more.
+    A worker reads them now, the status line says so, and the start goes
+    on with what it read.
+  - The step after a job (keep, trash, move or delete the source) plans
+    on a worker too. It looked at the archive parts of every queued job
+    and measured the source on the window's thread.
+
 ARCHIVES
 
   - A failed unpack keeps its reason on the job. It only went to the log,

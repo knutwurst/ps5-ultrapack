@@ -1084,6 +1084,7 @@ GERMAN: dict[str, str] = {
     'Checking the package…': 'Paket wird geprüft…',
     'Rebuild the package': 'Das Paket neu bauen',
     'Unpack, then copy the {label}': 'Entpacken, dann die {label} kopieren',
+    'Reading {name} before it starts…': '{name} wird vor dem Start gelesen…',
     'PlayGo': 'PlayGo',
     'Images': 'Bilder',
     'Licence': 'Lizenz',

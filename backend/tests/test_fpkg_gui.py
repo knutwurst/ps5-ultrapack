@@ -1748,8 +1748,8 @@ try:
     _then = []
     app._run_after_job(_jm, _wc, lambda: _then.append(1))
     app._run_after_job(_jm2, _wc, lambda: _then.append(2))
-    pump(lambda: not _mv_rel.exists(), 10)
-    ok("after.moved-copy-removes-empty-folder", _then == [1, 2] and not _mv_rel.exists() and _mv_root.is_dir()
+    pump(lambda: not _mv_rel.exists() and len(_then) == 2, 10)
+    ok("after.moved-copy-removes-empty-folder", sorted(_then) == [1, 2] and not _mv_rel.exists() and _mv_root.is_dir()
        and _mv_busy.is_dir(), f"then {_then}, rel {_mv_rel.exists()}, root {_mv_root.is_dir()}, other {_mv_busy.is_dir()}")
     app.queue[:] = [_j1]
     _jt = m.GameItem.from_chain(_g1, to="ffpfsc"); _jt.after_source = "trash"
@@ -2060,7 +2060,7 @@ try:
     _pa2 = m.GameItem.from_chain(HBT, to="ffpfsc"); _pa2_st = _pa2.status
     _due_seen, _qf_seen = [], []
     _real_due, _real_qf, _notify0 = app._due_checks, app._queue_finished, app.notify_var.get()
-    app._due_checks = lambda it: (_due_seen.append(it), False)[1]
+    app._due_checks = lambda it, **_k: (_due_seen.append(it), False)[1]
     app._queue_finished = lambda: _qf_seen.append(1)
     app.notify_var.set("off")
     # a scratch reclaim from earlier checks may still run, and the run would wait for it
@@ -2098,7 +2098,7 @@ try:
         _uc.same_drive = lambda a, b: False
         app._resolve_extract_root = lambda _it, quiet=False: None
         m.load_settings = lambda: dict(_real_sk[3](), low_space_policy="skip")
-        app._due_checks = lambda it: True
+        app._due_checks = lambda it, **_k: True
         app._release_failed_copies = lambda it: False
         app._queue_finished = lambda: None
         app._extract_queued_item = lambda it: None
@@ -2195,7 +2195,7 @@ try:
     app._check_existing_outputs = lambda: True
     try:
         app.queue[:] = _sk; app._batch_running = False
-        app.start(); root.update(); time.sleep(0.7); root.update()
+        app.start(); pump(lambda: _advanced, timeout=5.0)    # the start reads the job on a worker first
         _st = (_sk[0].status, app._batch_running, bool(_advanced))
     finally:
         app._space_gate, app._batch_auto_start, app._check_existing_outputs = _real_gate, _real_auto, _real_ex
@@ -4278,6 +4278,45 @@ try:
            and [getattr(x, "name", "") for x in app.queue] == ["Game.pkg"],
            f"call {_tr:.2f} s waiting={_waiting} queue={[getattr(x, 'name', '') for x in app.queue]} "
            f"main-thread looks: {_mt_calls}")
+        # 2026-12-07: Start froze 6.4 s reading a RAR on the window's thread, an after-job plan 2.3 s
+        _sset = _slow / "Set"; _sset.mkdir(exist_ok=True)
+        for _i in (1, 2):
+            (_sset / f"Big.part{_i}.rar").write_bytes(b"R" * 100)
+        _sarc = m.GameItem.from_archive(_sset / "Big.part1.rar"); _sarc.output_path = str(S / "busy_out")
+        _sarc.size, _sarc.extracted_size = 200, 0
+        _real_probe2 = m.ArchiveExtractor.probe_header_state
+        m.ArchiveExtractor.probe_header_state = staticmethod(lambda arc, pw=None: ("open", 5000, ""))
+        _resumed = []
+        try:
+            app.queue[:] = [_sarc]; _mt_calls.clear()
+            os.stat = _slow_stat
+            _t = time.monotonic(); _r1 = app._due_checks(_sarc, resume=lambda: _resumed.append(1))
+            _t1 = time.monotonic() - _t
+            pump(lambda: _resumed, 30)
+            _t = time.monotonic(); _r2 = app._due_checks(_sarc); _t2 = time.monotonic() - _t
+            ok("busy-drive.start-reads-the-archive-on-a-worker", _r1 is False and _t1 < 0.5 and _resumed
+               and _r2 is True and _t2 < 1.5 and _sarc.extracted_size == 5000,
+               f"first {_r1} {_t1:.2f} s, resumed {_resumed}, then {_r2} {_t2:.2f} s, size {_sarc.extracted_size}; "
+               f"main-thread looks: {_mt_calls}")
+            _sout = S / "busy_out" / "Big.ffpfsc"; _sout.parent.mkdir(exist_ok=True); _sout.write_bytes(b"P" * 64)
+            _sarc.status, _sarc.after_source = "Done", "trash"
+            _sw = types.SimpleNamespace(output_path=str(_sout), _is_copy=False, validate_failed=False)
+            _then2 = []; _mt_calls.clear()
+            _real_apply = m._after_job_module().apply
+            m._after_job_module().apply = lambda act, srcs, dest=None, on_progress=None: []
+            try:
+                _t = time.monotonic(); app._run_after_job(_sarc, _sw, lambda: _then2.append(1))
+                _t3 = time.monotonic() - _t
+                os.stat = _real_stat                  # the plan looks at many paths, 3 s each would take long
+                pump(lambda: _then2, 30)
+            finally:
+                m._after_job_module().apply = _real_apply
+            ok("busy-drive.after-job-plans-on-a-worker", _t3 < 0.5 and _then2 == [1],
+               f"call {_t3:.2f} s then {_then2} result {getattr(_sarc, '_after_result', None)}; "
+               f"main-thread looks: {_mt_calls}")
+        finally:
+            os.stat = _real_stat
+            m.ArchiveExtractor.probe_header_state = _real_probe2
     finally:
         os.stat = _real_stat
         app._batch_running, app._active_item = False, None

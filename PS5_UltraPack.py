@@ -8822,6 +8822,9 @@ class LookInsideView:
             self.status_var.set("Cancelled.")
 
 
+_TK_SNAP = threading.local()     # Tk variables are read on the window's thread only; workers get a copy
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -11279,7 +11282,7 @@ class App:
     def _temp_pool_dirs(self):
         """Primary temp first, then the extra pool dirs; one per device."""
         out, seen = [], set()
-        primary = self.temp_var.get().strip()
+        primary = self._var_text("temp_var")
         cands = ([primary] if primary else []) + [str(p).strip() for p in getattr(self, "temp_pool", [])]
         for i, raw in enumerate(cands):
             if not raw:
@@ -12735,6 +12738,10 @@ class App:
         cached = getattr(item, "_identity", None)
         if cached:
             return cached
+        pre = item.__dict__.get("_ident_pre")      # read on a worker right before a start
+        if pre is not None and threading.current_thread() is threading.main_thread() \
+                and time.monotonic() - pre[0] <= self._DUE_FRESH:
+            return pre[1]
         if getattr(item, "archive_path", None) and not getattr(item, "path", None):
             if int(getattr(item, "archive_games", 0) or 0) > 1:
                 return None  # one game of several: known after the unpack
@@ -15738,7 +15745,7 @@ class App:
                 return Path(str(op))
             except Exception:
                 pass
-        g = (self.output_var.get() or "").strip()
+        g = self._var_text("output_var")
         return Path(g) if g else None
 
     def _note_space_skip(self, item, short, stopped: bool = False) -> None:
@@ -16463,8 +16470,15 @@ class App:
             item.kept_extract = False
             self._cleanup_item_extract(item)
 
-    def _due_checks(self, item) -> bool:
-        """both start paths come through here: start() and _batch_auto_start()"""
+    _DUE_FRESH = 60.0       # seconds the drive facts read before a start stay good
+
+    def _due_checks(self, item, resume=None) -> bool:
+        """both start paths come through here: start() and _batch_auto_start(). With resume, the drive is
+        read on a worker first (a busy drive held the window up to 20 s), then resume() runs the start again"""
+        if resume is not None and time.monotonic() - item.__dict__.get("_due_pre_t", -1e9) > self._DUE_FRESH:
+            self._prepare_due(item, resume)
+            return False
+        item.__dict__.pop("_due_pre_t", None)       # one start uses one read
         if not self._refresh_archive_set(item):
             return False
         due = self._late_output_check(item)
@@ -16481,6 +16495,53 @@ class App:
             return False
         return True
 
+    def _prepare_due(self, item, resume) -> None:
+        """reads what the start checks need on a worker, then runs the start again on the window's thread"""
+        if item.__dict__.get("_due_busy"):
+            return                                # the read for this job is already on its way
+        item._due_busy = True
+        name = getattr(item, "display_name", None) or item.name
+        self.status_update("Reading", tr("Reading {name} before it starts…", name=name), "Scanning Files",
+                           0, 0, "00:00", " - ", " - ", side=True)
+        box = []
+
+        def work():
+            try:
+                arc = getattr(item, "archive_path", None)
+                if arc and not getattr(item, "kept_extract", False):
+                    first = Path(arc)
+                    parts = archive_set_parts(first)
+                    on_disk = sum((p.stat().st_size for p in parts if p.exists()), 0)
+                    probe = None
+                    old = int(getattr(item, "size", 0) or 0)
+                    if ((bool(on_disk) and on_disk != old) or not int(getattr(item, "extracted_size", 0) or 0)
+                            or getattr(item, "archive_problem", "")):
+                        saved = [p.strip() for p in (load_settings().get("archive_passwords") or []) if str(p).strip()]
+                        cands = ([item.password] if getattr(item, "password", None) else []) + saved
+                        try:
+                            probe = ArchiveExtractor.probe_header_state(first, cands)
+                        except Exception as e:
+                            probe = ("unknown", 0, str(e))
+                    item._set_pre = (time.monotonic(), parts, on_disk, probe)
+                try:
+                    item._ident_pre = (time.monotonic(), self._game_identity_now(item))
+                except Exception:
+                    item._ident_pre = (time.monotonic(), None)
+            except Exception as e:
+                self.log("WARN", f"{name}: could not read the source before the start: {e}")
+            finally:
+                box.append(1)
+
+        def wait():
+            if not box:
+                self.root.after(50, wait)
+                return
+            item._due_busy = False
+            item._due_pre_t = time.monotonic()
+            resume()
+        threading.Thread(target=work, daemon=True, name="due-checks").start()
+        wait()
+
     def _refresh_archive_set(self, item) -> bool:
         """re-read when the set changed since add or the unpacked size is still unknown"""
         arc = getattr(item, "archive_path", None)
@@ -16488,8 +16549,13 @@ class App:
             return True
         first = Path(arc)
         name = getattr(item, "display_name", None) or item.name
-        parts = archive_set_parts(first)
-        on_disk = sum((p.stat().st_size for p in parts if p.exists()), 0)
+        pre = item.__dict__.pop("_set_pre", None)            # read on a worker right before this start
+        if pre is not None and time.monotonic() - pre[0] <= self._DUE_FRESH:
+            parts, on_disk, probe = pre[1], pre[2], pre[3]
+        else:
+            parts = archive_set_parts(first)
+            on_disk = sum((p.stat().st_size for p in parts if p.exists()), 0)
+            probe = None
         old_size = int(getattr(item, "size", 0) or 0)
         changed = bool(on_disk) and on_disk != old_size
         if changed:
@@ -16504,12 +16570,15 @@ class App:
             self.root.update_idletasks()
         except Exception:
             pass
-        saved = [p.strip() for p in (load_settings().get("archive_passwords") or []) if str(p).strip()]
-        cands = ([item.password] if getattr(item, "password", None) else []) + saved
-        try:
-            state, hdr, problem = ArchiveExtractor.probe_header_state(first, cands)
-        except Exception as e:
-            state, hdr, problem = "unknown", 0, str(e)
+        if probe is not None:
+            state, hdr, problem = probe
+        else:
+            saved = [p.strip() for p in (load_settings().get("archive_passwords") or []) if str(p).strip()]
+            cands = ([item.password] if getattr(item, "password", None) else []) + saved
+            try:
+                state, hdr, problem = ArchiveExtractor.probe_header_state(first, cands)
+            except Exception as e:
+                state, hdr, problem = "unknown", 0, str(e)
         if state == "open":
             item.header_locked, item.archive_problem = False, ""
             real = ArchiveExtractor.plausible_extracted_size(hdr, on_disk or old_size)
@@ -16639,7 +16708,7 @@ class App:
         _before = getattr(self, "_active_item", None)
         item = self._pick_next()
         self._follow_next_job(_before, item)
-        if not self._due_checks(item):
+        if not self._due_checks(item, resume=self._batch_auto_start):
             return
         if self._release_failed_copies(item):
             self.root.after(500, self._batch_auto_start)   # waits for the reclaim, then gates again
@@ -16781,11 +16850,18 @@ class App:
     def _after_sources(self, item) -> list:
         return self._uniq_paths(self._after_game_sources(item) + self._after_patch_sources(item))
 
+    def _var_text(self, name: str) -> str:
+        """temp_var or output_var; a worker reads the snapshot the window's thread took for it"""
+        snap = getattr(_TK_SNAP, "vals", None)
+        if snap is not None and name in snap:
+            return snap[name]
+        return (getattr(self, name).get() or "").strip()
+
     def _after_protected(self, item, dest=None) -> list:
         """never moved or removed as a whole: the add folder, output, destination and our own"""
         out = [str(ultra_core.APP_DIR), getattr(item, "source_root", None), dest]
         try:
-            out += [self.temp_var.get().strip(), self.output_var.get().strip(),
+            out += [self._var_text("temp_var"), self._var_text("output_var"),
                     str(self._job_output_dir(item) or ""), (load_settings().get("last_source_dir") or "").strip()]
         except Exception:
             pass
@@ -16796,7 +16872,7 @@ class App:
         """our profile plus the scratch under temp, temp pool and output. a source never overlaps them"""
         roots = []
         try:
-            roots += [self.temp_var.get().strip(), self.output_var.get().strip()]
+            roots += [self._var_text("temp_var"), self._var_text("output_var")]
             roots += [str(d) for d in self._temp_pool_dirs()] + [str(x) for x in (getattr(self, "temp_pool", None) or [])]
         except Exception:
             pass
@@ -16804,7 +16880,7 @@ class App:
         for r in roots:
             if r:
                 out += [str(Path(r) / sub) for sub in SCRATCH_DIR_NAMES if sub not in INNER_DIR_NAMES]
-        t = (self.temp_var.get() or "").strip()
+        t = self._var_text("temp_var")
         if t and not os.path.ismount(t):
             out.append(t)
         return out
@@ -16841,7 +16917,7 @@ class App:
         if not ok:
             return act, [], dest, "its output was not found on disk"
         others = []
-        for it in self.queue:
+        for it in list(self.queue):
             if it is item or getattr(it, "status", "") == "Done" or getattr(it, "_output_there", False):
                 continue
             others += self._after_sources(it)
@@ -16921,12 +16997,45 @@ class App:
         threading.Thread(target=work, daemon=True).start()     # the drive may be busy: never on the window
 
     def _run_after_job(self, item, worker, then) -> None:
-        """a move across drives runs on a worker, the queue waits so they don't share the drive"""
+        """the plan looks at the drives, so it runs on a worker (a busy drive held the window); the move
+        across drives runs on one too, the queue waits so they don't share the drive"""
         aj = _after_job_module()
-        try:
-            act, srcs, dest, why = self._after_job_plan(item, worker)
-        except Exception as e:
-            act, srcs, dest, why = "error", [], None, str(e)
+        if (getattr(item, "after_source", None) or aj.KEEP) == aj.KEEP:
+            # Keep plans without looking at a drive: no worker, the queue goes on at once
+            self._run_after_job_go(item, worker, then, aj.KEEP, [], None, None, 0)
+            return
+        snap = {"temp_var": self._var_text("temp_var"), "output_var": self._var_text("output_var")}
+        box = []
+
+        def plan():
+            _TK_SNAP.vals = snap
+            try:
+                res = self._after_job_plan(item, worker)
+            except Exception as e:
+                res = ("error", [], None, str(e))
+            size = 0
+            try:
+                if res[0] in (aj.TRASH, aj.MOVE, aj.DELETE) and not res[3]:
+                    size = aj.size_of(res[1])
+            except Exception:
+                pass
+            finally:
+                _TK_SNAP.vals = None
+            box.append((res, size))
+
+        def wait():
+            if box:
+                self._after_busy = False          # a move or delete sets it again
+                (act, srcs, dest, why), size = box[0]
+                self._run_after_job_go(item, worker, then, act, srcs, dest, why, size)
+            else:
+                self.root.after(50, wait)
+        self._after_busy = True                   # Quit asks first, a test waits for it
+        threading.Thread(target=plan, daemon=True, name="after-job-plan").start()
+        wait()
+
+    def _run_after_job_go(self, item, worker, then, act, srcs, dest, why, size) -> None:
+        aj = _after_job_module()
         item._after_result = ("keep", "")
         if act == aj.KEEP:
             if getattr(item, "_after_moved_away", False):
@@ -16948,7 +17057,6 @@ class App:
             item._after_result = ("refused", why)
             self.log("WARN", f"After the job: the source of {name} stays where it is: {why}.")
             then(); return
-        size = aj.size_of(srcs)
         names = ", ".join(p.name for p in srcs)
         info = getattr(item, "_after_info", None) or {}
         what = "the source folder" if info.get("whole") else "the source"
@@ -17364,7 +17472,7 @@ class App:
         item = self._pick_next()
 
         # the archive set may have grown since add (download still running), read it again
-        if not self._due_checks(item):
+        if not self._due_checks(item, resume=lambda: self.start(rearm_failed=rearm_failed)):
             return
 
         # space gate first: judge an archive by its header size, not after it filled the SSD
