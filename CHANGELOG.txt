@@ -6,6 +6,15 @@
   v2.7.10
 ────────────────────────────────────────────────────────────────────────
 
+BACKPORT
+
+  - "Prepare 7.61" and "Prepare 6.02" say in a small window what they did
+    or why they could not start: a missing firmware or patched libraries
+    folder, no 10.01 folder, the finished folder, or the exit code with
+    the last lines of the tool. They only wrote to the log before, which
+    is hidden while Settings is open, so a click looked like nothing
+    happened. A second click while one runs is turned away.
+
 AUTO-ORGANIZE
 
   - A .pkg that a chain job copies (an archive holding a finished .pkg,

@@ -1122,6 +1122,19 @@ GERMAN: dict[str, str] = {
     "Name Z to A": "Name Z bis A",
     "Changes first": "Änderungen zuerst",
     "Folder afterwards": "Ordner danach",
+    "A Prepare is already running. Wait until it has finished.": "Ein Prepare läuft schon. Warte, bis es fertig ist.",
+    "Set the firmware libraries folder in Settings first (Backport - firmware libraries), with your 10.01 libraries in a subfolder named 10.01.":
+        "Lege zuerst in den Einstellungen den Ordner für die Firmware-Bibliotheken fest (Backport: Firmware-Bibliotheken), mit deinen 10.01-Bibliotheken in einem Unterordner namens 10.01.",
+    "There is no 10.01 folder in {fw}. The BackPork patches apply to 10.01 libraries only.":
+        "In {fw} gibt es keinen Ordner 10.01. Die BackPork-Patches passen nur auf 10.01-Bibliotheken.",
+    "Set the patched libraries folder in Settings first (Backport - patched libraries). The result goes into a subfolder named {target} there.":
+        "Lege zuerst in den Einstellungen den Ordner für die gepatchten Bibliotheken fest (Backport: gepatchte Bibliotheken). Das Ergebnis kommt dort in einen Unterordner namens {target}.",
+    "The backend was not found, so Prepare cannot run.": "Das Backend wurde nicht gefunden, deshalb kann Prepare nicht laufen.",
+    "{title}: downloading the patches and applying them…": "{title}: Patches werden geladen und angewendet…",
+    "Done. The patched libraries are in {dest}; the job dialog uses them as the patched libraries for {target}.":
+        "Fertig. Die gepatchten Bibliotheken liegen in {dest}; das Job-Fenster nutzt sie als gepatchte Bibliotheken für {target}.",
+    "Prepare stopped with exit code {rc}.": "Prepare wurde mit Exit-Code {rc} beendet.",
+    "Prepare could not start.": "Prepare konnte nicht starten.",
     "Not assigned to a game": "Keinem Spiel zugeordnet",
     "its game folder stays as it is; only whole folders move": "sein Spielordner bleibt, wie er ist; verschoben werden nur ganze Ordner",
     "an archive inside the game's folder, it goes along with the folder": "Archiv im Ordner des Spiels, es wandert mit dem Ordner",

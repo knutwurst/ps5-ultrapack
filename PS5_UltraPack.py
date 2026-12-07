@@ -10639,45 +10639,85 @@ class App:
         return args
 
     def prepare_backport_libs(self, target: str) -> None:
-        """Runs in the background; progress per library goes to the log."""
+        """Runs in the background; progress per library goes to the log, the outcome to a small window
+        (Settings stays open in front of the log, so a log line alone went unseen)."""
+        title = tr("Prepare {target}", target=target)
+
+        def tell(kind, text):
+            self.log("ERROR" if kind == "error" else "OK", f"{title}: {text}")
+            (messagebox.showerror if kind == "error" else messagebox.showinfo)(title, text, parent=self.root)
+        if getattr(self, "_prepare_busy", False):
+            messagebox.showinfo(title, tr("A Prepare is already running. Wait until it has finished."),
+                                parent=self.root)
+            return
         fw = (self.fw_libs_var.get() or "").strip()
         out = (self.backport_libs_var.get() or "").strip()
         if not fw or not Path(fw).is_dir():
-            self.log("ERROR", f"Prepare {target}: set the firmware libraries folder in Settings first "
-                              f"(“Backport - firmware libraries”), with your 10.01 libraries in a 10.01 subfolder.")
+            tell("error", tr("Set the firmware libraries folder in Settings first (Backport - firmware libraries), "
+                             "with your 10.01 libraries in a subfolder named 10.01."))
             return
         if _backport_module().firmware_folder(Path(fw), "10.01") is None:
-            self.log("ERROR", f"Prepare {target}: no 10.01 folder in {fw}. The BackPork patches apply to "
-                              f"10.01 libraries only.")
+            tell("error", tr("There is no 10.01 folder in {fw}. The BackPork patches apply to 10.01 libraries only.",
+                             fw=fw))
             return
         if not out:
-            self.log("ERROR", f"Prepare {target}: set the PATCHED libraries folder in Settings first "
-                              f"(“Backport - patched libraries folder”).")
+            tell("error", tr("Set the patched libraries folder in Settings first (Backport - patched libraries). "
+                             "The result goes into a subfolder named {target} there.", target=target))
             return
         pycmd = get_backend_python_command()
         if not pycmd:
-            self.log("ERROR", "Backend not found; cannot run Prepare.")
+            tell("error", tr("The backend was not found, so Prepare cannot run."))
             return
         cli_py = backend_base_dir() / "cli.py"
         head = pycmd if getattr(sys, "frozen", False) else pycmd + ["-u", str(cli_py)]
         argv = head + ["--prepare-backport-libs", target,
                        "--fw-libs-root", fw, "--backport-libs", out]
-        self.log("INFO", f"Prepare {target}: downloading BackPork patches and applying them to {fw} → {Path(out) / target}…")
+        dest = Path(out) / target
+        self.log("INFO", f"Prepare {target}: downloading BackPork patches and applying them to {fw} → {dest}…")
+        if not self._batch_running:                     # a running job keeps the status line
+            self.status_update("Preparing", tr("{title}: downloading the patches and applying them…", title=title),
+                               "Preparing", 0, 0, " - ", " - ", " - ", side=True)
+        self._prepare_busy = True
+
+        box = {"lines": queue.Queue(), "rc": None, "done": False}
 
         def work():
+            # the worker only fills the box; the window's thread reads it (Tk is called from there only)
             try:
                 proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, encoding="utf-8", errors="replace")
                 for line in proc.stdout or ():
-                    self.root.after(0, self.log, "INFO", line.rstrip())
-                proc.wait()
-                if proc.returncode == 0:
-                    self.root.after(0, self.log, "OK", tr("Prepare {target} finished - the job dialog will pick up {v} as Patched libraries.", target=target, v=Path(out) / target))
-                else:
-                    self.root.after(0, self.log, "ERROR", tr("Prepare {target} finished with exit code {returncode}.", target=target, returncode=proc.returncode))
+                    box["lines"].put(line.rstrip())
+                box["rc"] = proc.wait()
             except Exception as e:
-                self.root.after(0, self.log, "ERROR", f"Prepare {target} failed: {e}")
+                box["lines"].put(str(e))
+            box["done"] = True
+        tail: list = []
+
+        def poll():
+            while True:
+                try:
+                    line = box["lines"].get_nowait()
+                except queue.Empty:
+                    break
+                tail[:] = (tail + [line])[-6:]
+                self.log("INFO", line)
+            if not box["done"] or not box["lines"].empty():
+                self.root.after(100, poll)
+                return
+            self._prepare_busy = False
+            if not self._batch_running:
+                self.status_update("Ready", "", "Ready", 0, 0, " - ", " - ", " - ", side=True)
+            rc = box["rc"]
+            if rc == 0:
+                tell("ok", tr("Done. The patched libraries are in {dest}; the job dialog uses them as the "
+                              "patched libraries for {target}.", dest=dest, target=target))
+            else:
+                why = "\n".join(x for x in tail if x.strip())
+                tell("error", (tr("Prepare stopped with exit code {rc}.", rc=rc) if rc is not None
+                               else tr("Prepare could not start.")) + (f"\n\n{why}" if why else ""))
         threading.Thread(target=work, daemon=True).start()
+        self.root.after(100, poll)
 
     def fake_sign_folder(self):
         """Queues a job that signs eboot.bin, .elf, .prx and .sprx in place."""
