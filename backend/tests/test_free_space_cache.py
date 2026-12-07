@@ -135,6 +135,7 @@ class UiWatchdogTest(unittest.TestCase):
     def test_a_late_beat_writes_where_the_thread_hangs(self):
         log = _SCRATCH / "ui_stalls.log"
         dog = ultra_core.UiWatchdog(path=log, threshold=0.3)
+        dog.tick()                                # the window is up
         wrote = []
 
         def look():
@@ -152,6 +153,15 @@ class UiWatchdogTest(unittest.TestCase):
         self.assertIn("hangs_in_a_drive_call", text)
         self.assertIn("answered again after", text)
         self.assertFalse(dog.check())             # the beat came, nothing more to write
+
+    def test_a_start_that_hangs_is_written_down_after_the_grace(self):
+        log = _SCRATCH / "ui_stalls_start.log"
+        dog = ultra_core.UiWatchdog(path=log, threshold=0.05, first=0.3)
+        time.sleep(0.1)
+        self.assertFalse(dog.check())             # a normal start takes a moment
+        time.sleep(0.3)
+        self.assertTrue(dog.check())
+        self.assertIn("was still not open while starting", log.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

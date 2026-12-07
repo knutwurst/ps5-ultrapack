@@ -16,8 +16,15 @@ WINDOW
     fresh (file facts within 5 s, free space within 15 s); a value the
     drive has not answered yet shows up as soon as it does. The space
     check before a job starts still measures fresh.
+  - The app opens at once even when a drive with queued jobs is busy. It
+    read every saved job's source on the window's thread before the
+    window appeared; with a busy exFAT drive that took 48 s, and the app
+    looked like it did not start. The saved queue is now read on a
+    background thread, and Start and the temp-folder check wait for it.
+    Parked jobs coming back are read the same way.
   - If the window stops answering for more than 2 s anyway, ui_stalls.log
-    records where, and Diagnostics takes it along.
+    records where, and Diagnostics takes it along. It also records a
+    start that takes longer than 10 s.
 
 QUEUE
 

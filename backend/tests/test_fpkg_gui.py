@@ -4251,6 +4251,19 @@ try:
         app._fill_job_card(_sb); root.update()
         ok("busy-drive.card-fills-in-later", app.card_title_var.get() and ".pkg" in " ".join(app._job_recipe(_sb, detail=True)),
            f"{app.card_title_var.get()!r} {app._job_recipe(_sb, detail=True)}")
+        # 2026-12-07: the app did not open for 48 s, the saved queue was read on the window's thread
+        _sb.status = "Queued"; app._batch_running, app._active_item = False, None
+        app.queue[:] = [_sb]; app._save_queue(); _saved = m.load_settings().get("queue") or []
+        app.queue[:] = []; app._queue_restored = False; _mt_calls.clear()
+        os.stat = _slow_stat
+        _t = time.monotonic(); app._restore_queue(saved=_saved, background=True); _tr = time.monotonic() - _t
+        _waiting = not app._queue_restored and not app.queue
+        pump(lambda: app._queue_restored, 30)
+        os.stat = _real_stat
+        ok("busy-drive.start-reads-the-queue-on-a-worker", _tr < 0.5 and _waiting and app._queue_restored
+           and [getattr(x, "name", "") for x in app.queue] == ["Game.pkg"],
+           f"call {_tr:.2f} s waiting={_waiting} queue={[getattr(x, 'name', '') for x in app.queue]} "
+           f"main-thread looks: {_mt_calls}")
     finally:
         os.stat = _real_stat
         app._batch_running, app._active_item = False, None

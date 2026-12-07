@@ -430,12 +430,12 @@ class UiWatchdog:
     """notes where the window's thread hangs: the poll loop beats, a worker looks twice a second
     and writes the stack of a beat that is overdue to ui_stalls.log (Diagnostics takes it along)"""
 
-    def __init__(self, path=None, threshold: float = 2.0, keep: int = 256 << 10):
+    def __init__(self, path=None, threshold: float = 2.0, keep: int = 256 << 10, first: float = 10.0):
         self.path = Path(path) if path else UI_STALL_LOG
-        self.threshold, self.keep = threshold, keep
+        self.threshold, self.keep, self.first = threshold, keep, first   # first: until the window is up
         self.beat = time.monotonic()
         self.main_id = threading.main_thread().ident
-        self.logged = False
+        self.logged = self.ticked = False
 
     def start(self):
         threading.Thread(target=self._run, daemon=True, name="ui-watchdog").start()
@@ -446,18 +446,19 @@ class UiWatchdog:
         if self.logged:
             self.logged = False
             self._write(f"  answered again after {now - self.beat:.1f} s\n\n")
-        self.beat = now
+        self.beat, self.ticked = now, True
 
     def check(self) -> bool:
         """one look; True when it wrote a stall"""
         stalled = time.monotonic() - self.beat
-        if stalled < self.threshold or self.logged:
+        if stalled < (self.threshold if self.ticked else self.first) or self.logged:
             return False
         self.logged = True
         import traceback
         frame = sys._current_frames().get(self.main_id)
         stack = "".join(traceback.format_stack(frame)) if frame is not None else "  (no stack)\n"
-        self._write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} the window did not answer for {stalled:.1f} s, here:\n{stack}")
+        what = "did not answer" if self.ticked else "was still not open while starting"
+        self._write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} the window {what} after {stalled:.1f} s, here:\n{stack}")
         return True
 
     def _run(self) -> None:

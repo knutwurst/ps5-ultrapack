@@ -8825,6 +8825,7 @@ class LookInsideView:
 class App:
     def __init__(self, root):
         self.root = root
+        self._ui_watchdog = UiWatchdog().start()   # first thing, so a start that hangs is written down too
         # read first-run before _setup() writes settings.json, or it is always False
         self._is_first_run = is_first_run()
         self.queue = []
@@ -8865,8 +8866,7 @@ class App:
 
         self._setup()
         self._build()
-        self._restore_queue()  # needs the listbox from _build()
-        self._ui_watchdog = UiWatchdog().start()
+        self._restore_queue(background=True)  # needs the listbox from _build(); drives read on a worker
         self._poll()
         self._start_keep_awake()
 
@@ -13720,8 +13720,8 @@ class App:
         def done(back):
             try:
                 if back and not self._batch_running and parked == list(self._queue_missing_saved or []):
-                    self._queue_missing_saved = []
-                    self._restore_queue(saved=parked, quiet=True)
+                    # the list stays until the jobs are back, so a save meanwhile keeps them
+                    self._restore_queue(saved=parked, quiet=True, background=True)
             except Exception as e:
                 self.log("WARN", f"Could not look for parked jobs: {e}")
             try:
@@ -13783,13 +13783,45 @@ class App:
         except Exception:
             return False
 
-    def _restore_queue(self, saved=None, quiet: bool = False):
-        missing = []  # source not reachable right now
+    def _restore_queue(self, saved=None, quiet: bool = False, background: bool = False):
+        """background: the drives are read on a worker, the window opens at once (a busy exFAT drive
+        held the start up for minutes); Start and the startup sweep wait until the jobs are back"""
         if saved is None:
             try:
                 saved = load_settings().get("queue") or []
             except Exception:
                 saved = []
+        if not background:
+            return self._restore_queue_apply(self._restore_queue_read(saved), quiet)
+        box = []
+
+        def work():
+            try:
+                box.append(self._restore_queue_read(saved))
+            except Exception as e:
+                self.log("WARN", f"Could not read the saved queue: {e}")
+                # parked, so the next save keeps them instead of writing an empty queue
+                box.append({"items": [], "missing": [d for d in saved if isinstance(d, dict)],
+                            "restored": 0, "denied": 0, "skipped": 0})
+
+        t0, said = time.monotonic(), []
+
+        def wait():
+            if box:
+                self._restore_queue_apply(box[0], quiet)
+                return
+            if not quiet and not said and time.monotonic() - t0 > 1.0:
+                said.append(1)
+                self.log("INFO", "Reading the saved queue: a drive is slow to answer, the jobs show up as soon "
+                                 "as it does.")
+            self.root.after(50, wait)
+        threading.Thread(target=work, daemon=True, name="restore-queue").start()
+        wait()
+
+    def _restore_queue_read(self, saved) -> dict:
+        """off the main thread: every look at a drive happens here, no Tk"""
+        missing = []  # source not reachable right now
+        items = []
         restored = skipped = denied = 0
         for d in saved:
             try:
@@ -13857,16 +13889,12 @@ class App:
                     obj.output_compressed = True
                 if getattr(obj, "status", "") in ("Running", "Extracting", "Patching"):
                     obj.status = "Pending Extract" if getattr(obj, "archive_path", None) else "Queued"
-                self.queue.append(obj)
+                items.append(obj)
                 restored += 1
             except Exception:
                 skipped += 1
-        self._queue_missing_saved = missing   # re-persisted by _save_queue, untouched
-        if denied:
-            self.log("WARN", f"{denied} job(s) could not look at their source yet: macOS has not allowed "
-                             f"access to the drive. Allow it when asked; the jobs stay in the queue.")
         # extras a crashed run set aside beside a user's game folder go back in
-        for obj in list(self.queue):
+        for obj in items:
             try:
                 g = Path(str(getattr(obj, "path", "") or ""))
                 aside = g.parent / f".{g.name}.ffpfsc-extras"
@@ -13875,6 +13903,19 @@ class App:
                     self.log("INFO", f"Extras an interrupted run had set aside are back in {g}.")
             except Exception:
                 pass
+        return {"items": items, "missing": missing, "restored": restored, "denied": denied, "skipped": skipped}
+
+    def _restore_queue_apply(self, res: dict, quiet: bool = False) -> None:
+        items, missing, restored, denied = res["items"], res["missing"], res["restored"], res["denied"]
+        skipped = res.get("skipped", 0)
+        if quiet:
+            self.queue.extend(items)
+        else:
+            self.queue[0:0] = items          # a job added while the drives were read stays behind them
+        self._queue_missing_saved = missing   # re-persisted by _save_queue, untouched
+        if denied:
+            self.log("WARN", f"{denied} job(s) could not look at their source yet: macOS has not allowed "
+                             f"access to the drive. Allow it when asked; the jobs stay in the queue.")
         self._queue_restored = True   # from here on, queue mutations persist
         if quiet:
             if restored:
@@ -15514,6 +15555,9 @@ class App:
     def _offer_startup_sweep(self):
         if getattr(self, "_browser_only", False):
             return  # browser-only launch: no prompt on the hidden window
+        if not getattr(self, "_queue_restored", True):
+            self.root.after(500, self._offer_startup_sweep)   # the queued jobs' unpacks must be kept
+            return
         NAMES = SCRATCH_DIR_NAMES
         keep = self._open_extracts()          # copies queued jobs still read
         # Tk variables are read on the main thread only; the scan thread gets a snapshot.
@@ -17228,6 +17272,9 @@ class App:
     # start / cancel
     def start(self, rearm_failed: bool = True):
         """a fresh Start also re-runs failed, skipped and cancelled jobs. Retry passes False"""
+        if not getattr(self, "_queue_restored", True):
+            self.root.after(200, lambda: self.start(rearm_failed))   # the saved jobs are still being read
+            return
         if getattr(self, "_restores_inflight", 0) and not self._batch_running:
             # a patch is still being undone in a source folder: wait, or the run reads a half-patched folder
             if not getattr(self, "_start_waiting", False):

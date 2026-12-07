@@ -48,6 +48,12 @@ python3 -m PyInstaller --clean --noconfirm PS5_UltraPack_macos.spec
 
 APP="dist/PS5 UltraPack.app"
 
+# an optional local signing identity keeps macOS privacy grants across rebuilds; signed before the zip
+SIGN_LOCAL="local-build/signing/sign-local.sh"
+if [[ -z "${CI:-}" && -x "${SIGN_LOCAL}" ]]; then
+    "${SIGN_LOCAL}" "${APP}"
+fi
+
 # APP_VERSION from the main script; quotes are hex escapes so it fits in single quotes
 VERSION="$(python3 -c 'import re; m = re.search(r"^APP_VERSION\s*=\s*[\x22\x27]([^\x22\x27]+)[\x22\x27]", open("PS5_UltraPack.py", encoding="utf-8").read(), re.M); print(m.group(1) if m else "1.0")')"
 
