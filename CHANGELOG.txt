@@ -3,8 +3,37 @@
 ════════════════════════════════════════════════════════════════════════
 
 ────────────────────────────────────────────────────────────────────────
-  v2.7.10
+  v2.8.0
 ────────────────────────────────────────────────────────────────────────
+
+PLAYGO
+
+  - An Unreal game that ties its pak files to PlayGo chunks in its engine
+    config (CustomChunkMapping) gets as many chunks as the mapping names.
+    A dump without its own PlayGo files got one generated chunk, so the
+    game never mounted the paks of the other chunks: a green screen and
+    raw text keys instead of the game's text. The pkg tool reads the
+    mapping from the game's pak (new command ue-chunks). Games without
+    such a mapping are built as before.
+  - Empty (0-byte) pak files stay out of a package that gets more than
+    one generated chunk. With every chunk installed the game mounted the
+    empty pak and crashed at start.
+  - A game's own PlayGo set from the dump is kept as it is.
+  - Every generated chunk carries every language of the package, as
+    the console expects. The library spread the languages over
+    the extra chunks, and a console skips a chunk without its language
+    (library patch 11).
+
+VERIFY PKGS
+
+  - Every check has its own tick (firmware, param.json, keystone, dump
+    leftovers, PlayGo chunks, AMPR index, trophies, completeness, package
+    structure, PS4 packages, thorough). All are on by default; the choice
+    is kept. A check that is ticked off reads nothing, so a scan for one
+    thing is quick.
+  - The new PlayGo check flags packages whose generated set has fewer
+    chunks than the game's mapping names, or empty paks with more than
+    one chunk. "Rebuild broken" rebuilds them with PlayGo regenerated.
 
 BACKPORT
 

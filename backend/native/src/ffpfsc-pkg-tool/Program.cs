@@ -21,7 +21,7 @@ namespace PkgTool;
 
 internal static partial class Program
 {
-    const string ToolVersion = "2.7.10";
+    const string ToolVersion = "2.8.0";
 
     static int Main(string[] args)
     {
