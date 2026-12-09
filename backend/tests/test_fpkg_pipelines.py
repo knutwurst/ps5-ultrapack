@@ -1042,6 +1042,58 @@ def test_rebuild_drops_the_added_kernel(r: Runner):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_unreal_paks_get_playgo_chunks(r: Runner):
+    # an Unreal game ties pakchunkN to PlayGo chunk N; a dump without PlayGo files got one chunk and the
+    # engine never loaded pakchunk1; an empty pakchunk2 crashed the game once every chunk counted as there
+    src = r.work / "ue_src"; shutil.rmtree(src, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+    paks = src / "game" / "content" / "paks"; paks.mkdir(parents=True)
+    for name, size in (("pakchunk0-ps5.pak", 70000), ("pakchunk1-ps5.pak", 339), ("pakchunk1-ps5.ucas", 90000),
+                       ("pakchunk1-ps5.utoc", 3000), ("pakchunk2-ps5.pak", 0), ("pakchunk2-ps5.ucas", 0),
+                       ("pakchunk2-ps5.utoc", 0)):
+        (paks / name).write_bytes(os.urandom(size))
+    for f in (src / "sce_sys").glob("playgo-*"):
+        f.unlink()
+    a, b, c = r.work / "ue_new", r.work / "ue_old", r.work / "ue_rebuilt"
+    for d in (a, b, c):
+        shutil.rmtree(d, ignore_errors=True); d.mkdir()
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099",
+           "--mode", "kraken", "--kraken-backend", "builtin"]
+    rc, log = r.run_tool(["build", str(src), str(a), *ids])
+    new = next(a.glob("*.pkg"), None)
+    r.check("ue.chunks-from-paks", rc == 0 and new is not None and "go up to PlayGo chunk 2; building 3 chunks" in log
+            and "left out 3 empty pak file(s)" in log, "3 chunks, empty paks left out", log[-400:])
+    if new is None:
+        return
+    sys.path.insert(0, str(BACKEND))
+    import ps5_repair as _pr
+    rc, listing = r.run_tool(["list-inner", str(new)])
+    names = [e["path"] for e in json.loads(listing).get("entries", [])] if rc == 0 else []
+    v = _pr.verdict(_pr.examine(new))
+    pg = next((x for x in v["rows"] if x["check"] == "playgo.chunks"), {})
+    r.check("ue.package", "game/content/paks/pakchunk1-ps5.ucas" in names
+            and not any("pakchunk2" in n for n in names) and pg.get("level") == "pass" and v["state"] == "ok",
+            "pakchunk1 in, empty pakchunk2 out, Verify PKGs passes it", f"{pg} {v['state']} {names[-6:]}")
+    # a package built the old way: one chunk; Verify PKGs offers the rebuild that regenerates PlayGo
+    rc, log = r.run_tool(["build", str(src), str(b), *ids, "--playgo-chunks", "1"])
+    old = next(b.glob("*.pkg"), None)
+    if not r.check("ue.old-package", rc == 0 and old is not None, "built with one chunk", log[-300:]):
+        return
+    v = _pr.verdict(_pr.examine(old))
+    pg = next((x for x in v["rows"] if x["check"] == "playgo.chunks"), {})
+    r.check("ue.old-flagged", v["state"] == "rebuild" and pg.get("fix") == _pr.FIX_PLAYGO,
+            "one chunk for pakchunk1: rebuild with PlayGo regenerated", f"{v['state']} {pg}")
+    rc, log = r.run_cli([str(old), str(c), "--to", "pkg", "--rebuild", "--copy-mode", "keep", "--fpkg-regen-playgo",
+                         "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin"])
+    fixed = next(c.rglob("*.pkg"), None)
+    v2 = _pr.verdict(_pr.examine(fixed)) if fixed else {"state": "missing", "rows": []}
+    r.check("ue.rebuild-fixes-it", rc == 0 and v2["state"] == "ok"
+            and any(x["check"] == "playgo.chunks" and x["level"] == "pass" for x in v2["rows"]),
+            "the rebuilt package passes", f"rc={rc} {v2['state']} {log[-300:]}")
+    for d in (src, a, b, c):
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def test_source_never_lost(r: Runner):
     # the user's original must stay byte for byte until a checked package is in its place: every way a
     # rebuild or a build can go wrong is forced here and the source compared afterwards
@@ -2304,6 +2356,7 @@ def main():
         ("constant blocks read back",       test_constant_blocks_read_back),
         ("retail keeps the source kernel",  test_retail_keeps_kernel_as_the_source_has_it),
         ("rebuild drops the added kernel",  test_rebuild_drops_the_added_kernel),
+        ("unreal paks get PlayGo chunks",   test_unreal_paks_get_playgo_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),
         ("planted junk never in an output", test_planted_junk_never_reaches_an_output),

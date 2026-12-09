@@ -336,21 +336,27 @@ class PlayGoChunks(unittest.TestCase):
                    {"path": "game/content/paks/pakchunk1-ps5.utoc", "type": "file", "size": 5},
                    {"path": "game/content/paks/pakchunk2-ps5.pak", "type": "file", "size": 0},
                    {"path": "game/content/paks", "type": "dir"}]
-        self.assertEqual(r.pak_chunk_need(entries), {"chunk": 1, "path": "game/content/paks/pakchunk1-ps5.utoc"})
-        self.assertEqual(r.pak_chunk_need(entries[:1] + entries[2:])["chunk"], 0)
-        self.assertIsNone(r.pak_chunk_need(entries[2:]))          # an empty pak needs nothing
+        self.assertEqual(r.pak_chunk_need(entries), {"chunk": 2, "path": "game/content/paks/pakchunk2-ps5.pak",
+                                                     "empty": ["game/content/paks/pakchunk2-ps5.pak"]})
+        self.assertEqual(r.pak_chunk_need(entries[:1])["chunk"], 0)
+        self.assertIsNone(r.pak_chunk_need(entries[3:]))
 
     def test_findings(self):
         def row(pg):
             return next(x for x in r.findings({"playgo": pg}) if x["check"] == "playgo.chunks")
-        need = {"chunk": 1, "path": "a/pakchunk1-ps5.pak"}
-        self.assertEqual(row({"chunks": 1, "need": need})["level"], "warn")
+        need = {"chunk": 1, "path": "a/pakchunk1-ps5.pak", "empty": []}
+        # too few chunks: that pak never loads; a rebuild regenerates PlayGo
+        self.assertEqual((row({"chunks": 1, "need": need})["level"], row({"chunks": 1, "need": need})["fix"]),
+                         ("fail", r.FIX_PLAYGO))
         self.assertEqual(row({"chunks": 3, "need": need})["level"], "pass")
         self.assertEqual(row({"chunks": 1, "need": None})["level"], "pass")
         self.assertEqual(row({"chunks": None, "need": None})["level"], "warn")
-        # a warning only: no rebuild is offered until a console test shows what a correct package needs
+        # enough chunks but an empty pak: the game crashes loading it
+        empty = dict(need, chunk=2, empty=["a/pakchunk2-ps5.pak"])
+        self.assertEqual(row({"chunks": 100, "need": empty})["level"], "fail")
+        self.assertEqual(row({"chunks": 1, "need": dict(need, chunk=0, empty=["a/pakchunk0-ps5.pak"])})["level"], "pass")
         v = r.verdict({"ident": {"content_type": 32}, "playgo": {"chunks": 1, "need": need}})
-        self.assertEqual(v["state"], "ok")
+        self.assertEqual(v["state"], "rebuild")
         self.assertFalse([x for x in r.findings({}) if x["check"] == "playgo.chunks"])
 
     def test_left_out_checks_report_nothing(self):

@@ -1693,6 +1693,20 @@ internal static partial class Program
             catch (Exception ex) { Console.Error.WriteLine($"[warn] could not read source playgo-chunk.dat ({ex.GetType().Name}); using PlayGoChunkCount={opts.PlayGoChunkCount}"); }
         }
 
+        // Unreal games tie pakchunkN to PlayGo chunk N: with fewer chunks the engine never mounts those paks
+        // (console-verified: the text pak stayed unloaded with one chunk and loaded with three)
+        bool pakChunksRaised = false;
+        if (!playGoChunksExplicit)
+        {
+            int pakChunks = PakChunkCount(effectiveSource);
+            if (pakChunks > opts.PlayGoChunkCount)
+            {
+                Console.Error.WriteLine($"  [playgo] the game's pak files go up to PlayGo chunk {pakChunks - 1}; building {pakChunks} chunks (was {opts.PlayGoChunkCount})");
+                opts.PlayGoChunkCount = pakChunks;
+                pakChunksRaised = true;
+            }
+        }
+
         // standard-DRM retail dumps need drm_type 16, real license entries and retail SELFs,
         // all done on the stage, never the source. what actually broke launches was PlayGo
         bool sourceIsStandardApp = false, sourceIsUpgradable = false, sourceIsDemo = false;
@@ -1741,10 +1755,12 @@ internal static partial class Program
                 };
                 if (!ok) playgoBad.Add(n + (n == "playgo-scenario.json" ? " (not valid scenario JSON)" : LooksLikeJsonText(b) ? " (is JSON text)" : LooksLikePlayGoHashTable(b) ? " (is a hash table)" : " (bad format)"));
             }
-            bool discardPlayGo = playgoPresent.Intersect(playgoCoreNames).Any() && (regenPlayGo || playgoBad.Count > 0 || playgoOutOfRange);
+            bool discardPlayGo = playgoPresent.Intersect(playgoCoreNames).Any() && (regenPlayGo || playgoBad.Count > 0 || playgoOutOfRange || pakChunksRaised);
             if (discardPlayGo)
                 Console.Error.WriteLine(playgoBad.Count > 0
                     ? $"  [playgo] prepared set is CORRUPT — {string.Join(", ", playgoBad)}; discarding all {playgoPresent.Length} file(s) so LibProsperoPkg regenerates a consistent {opts.PlayGoChunkCount}-chunk set"
+                    : pakChunksRaised && !regenPlayGo
+                    ? $"  [playgo] prepared set has fewer chunks than the game's pak files need; discarding it ({playgoPresent.Length} file(s)) so LibProsperoPkg regenerates {opts.PlayGoChunkCount} chunk(s)"
                     : regenPlayGo
                     ? $"  [playgo] --regen-playgo: discarding prepared set ({playgoPresent.Length} file(s)); LibProsperoPkg will regenerate {opts.PlayGoChunkCount} chunk(s)"
                     : $"  [playgo] discarding prepared set ({playgoPresent.Length} file(s)); LibProsperoPkg will regenerate {opts.PlayGoChunkCount} chunk(s)");
@@ -2023,10 +2039,12 @@ internal static partial class Program
                     var pg = new[] { "playgo-chunk.dat", "playgo-hash-table.dat", "playgo-ficm.dat" }
                         .Select(n => Path.Combine(sg, n)).ToArray();
                     var scenarioPath = Path.Combine(sg, "playgo-scenario.json");
+                    bool keptPlayGo = false;
                     if (pg.All(File.Exists))
                     {
                         var paths = InnerImagePaths(autoStage);
                         var why = PlayGoMismatch(paths, File.ReadAllBytes(pg[0]), File.ReadAllBytes(pg[1]), File.ReadAllBytes(pg[2]));
+                        keptPlayGo = why == null;
                         if (why == null)
                         {
                             int keptChunks = detectedPlayGoChunks > 0 ? detectedPlayGoChunks : opts.PlayGoChunkCount;
@@ -2039,6 +2057,20 @@ internal static partial class Program
                             if (File.Exists(scenarioPath)) File.Delete(scenarioPath);
                             Console.Error.WriteLine($"  [playgo] prepared set does not match the packed files ({why}); discarded so LibProsperoPkg regenerates a consistent {opts.PlayGoChunkCount}-chunk set");
                         }
+                    }
+                    // generated chunks say every pak is there; an empty one then gets mounted and the game
+                    // crashes at start (console-verified). An original set that matches is left alone
+                    if (!keptPlayGo)
+                    {
+                        var empty = Directory.EnumerateFiles(autoStage, "*", SearchOption.AllDirectories)
+                            .Select(f => (full: f, rel: Path.GetRelativePath(autoStage, f).Replace('\\', '/')))
+                            .Where(x => !FsJunk.PathHasJunk(x.rel) && PakChunkFile.IsMatch(x.rel))
+                            .Where(x => { try { return LibProsperoPkg.Util.SourceHooks.LengthOf(new FileInfo(x.full)) == 0; } catch { return false; } })
+                            .ToList();
+                        foreach (var x in empty) File.Delete(x.full);
+                        if (empty.Count > 0)
+                            Console.Error.WriteLine($"  [playgo] left out {empty.Count} empty pak file(s) ({string.Join(", ", empty.Select(x => x.rel).Take(6))}{(empty.Count > 6 ? ", ..." : "")}): "
+                                + "a generated PlayGo set marks every pak as installed, and the game would crash loading an empty one");
                     }
                 }
 
@@ -2445,6 +2477,28 @@ internal static partial class Program
     static uint U32(byte[] b, int o) => (uint)(b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24));
 
     // playgo-chunk.dat: plgx magic, total size at 0x10
+    // Unreal Engine pak files; pakchunkN goes with PlayGo chunk N
+    static readonly System.Text.RegularExpressions.Regex PakChunkFile = new(
+        @"(?:^|/)pakchunk(\d+)[^/]*\.(?:pak|utoc|ucas)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    // highest pakchunk number + 1 (0: no pak files), capped at LibProsperoPkg's 255 chunks
+    static int PakChunkCount(string root)
+    {
+        int best = 0;
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(root, f).Replace('\\', '/');
+                if (FsJunk.PathHasJunk(rel)) continue;
+                var m = PakChunkFile.Match(rel);
+                if (m.Success && int.TryParse(m.Groups[1].Value, out int n) && n + 1 > best) best = n + 1;
+            }
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"[warn] could not look for pak files ({ex.GetType().Name})"); }
+        return Math.Min(best, 255);
+    }
+
     static bool LooksLikePlayGoChunkDat(byte[] b)
         => b.Length >= 0x40 && b[0] == (byte)'p' && b[1] == (byte)'l' && b[2] == (byte)'g' && b[3] == (byte)'x'
            && U32(b, 0x10) == (uint)b.Length;

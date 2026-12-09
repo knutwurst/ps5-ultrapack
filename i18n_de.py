@@ -1570,7 +1570,8 @@ GERMAN: dict[str, str] = {
     "Tick at least one check.": "Hake mindestens eine Prüfung an.",
     "Only these checks ran: {names}.": "Nur diese Prüfungen liefen: {names}.",
     "no readable playgo-chunk.dat in the package": "keine lesbare playgo-chunk.dat im Paket",
-    "{path} goes with PlayGo chunk {chunk}, the package has {have} chunk(s): the game may never load it (raw text keys, missing graphics)": "{path} gehört zu PlayGo-Chunk {chunk}, das Paket hat {have} Chunk(s): das Spiel lädt es womöglich nie (rohe Text-Schlüssel, fehlende Grafik)",
+    "{path} goes with PlayGo chunk {chunk}, the package has {have} chunk(s): the game never loads it (raw text keys, missing graphics)": "{path} gehört zu PlayGo-Chunk {chunk}, das Paket hat {have} Chunk(s): das Spiel lädt es nie (rohe Text-Schlüssel, fehlende Grafik)",
+    "{n} empty pak file(s), e.g. {first}, with {have} PlayGo chunks: the game loads them and crashes at start": "{n} leere Pak-Datei(en), z. B. {first}, bei {have} PlayGo-Chunks: das Spiel lädt sie und stürzt beim Start ab",
     "{have} PlayGo chunk(s), enough for the game's pak files (up to chunk {chunk})": "{have} PlayGo-Chunk(s), genug für die Pak-Dateien des Spiels (bis Chunk {chunk})",
     "{have} PlayGo chunk(s)": "{have} PlayGo-Chunk(s)",
 }

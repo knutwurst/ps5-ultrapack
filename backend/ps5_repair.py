@@ -43,14 +43,21 @@ def playgo_chunk_count(data: bytes | None) -> int | None:
 
 
 def pak_chunk_need(entries) -> dict | None:
-    """the highest PlayGo chunk the game's pak files go with, from non-empty pakchunkN files"""
+    """the highest PlayGo chunk the game's pakchunkN files go with, and the empty ones among them"""
     best = None
+    empty = []
     for e in entries:
-        if e.get("type") != "file" or not int(e.get("size") or 0):
+        if e.get("type") != "file":
             continue
         m = _PAKCHUNK.search(str(e.get("path", "")))
-        if m and (best is None or int(m.group(1)) > best["chunk"]):
+        if not m:
+            continue
+        if not int(e.get("size") or 0):
+            empty.append(str(e["path"]))
+        if best is None or int(m.group(1)) > best["chunk"]:
             best = {"chunk": int(m.group(1)), "path": str(e["path"])}
+    if best is not None:
+        best["empty"] = sorted(empty)
     return best
 
 
@@ -710,11 +717,15 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
         if have is None:
             own("playgo.chunks", "PlayGo", "warn", None, "no readable playgo-chunk.dat in the package")
         elif need_pak and need_pak["chunk"] >= have:
-            # a warning until a console test shows what a correct package needs
-            own("playgo.chunks", "PlayGo", "warn", None,
-                "{path} goes with PlayGo chunk {chunk}, the package has {have} chunk(s): the game may never "
-                "load it (raw text keys, missing graphics)", path=need_pak["path"], chunk=need_pak["chunk"],
-                have=have)
+            # console-verified: with too few chunks the engine never mounts that pak
+            own("playgo.chunks", "PlayGo", "fail", FIX_PLAYGO,
+                "{path} goes with PlayGo chunk {chunk}, the package has {have} chunk(s): the game never loads it "
+                "(raw text keys, missing graphics)", path=need_pak["path"], chunk=need_pak["chunk"], have=have)
+        elif need_pak and need_pak.get("empty") and have > 1:
+            # console-verified: every chunk counts as installed, the engine mounts the empty pak and crashes
+            own("playgo.chunks", "PlayGo", "fail", FIX_PLAYGO,
+                "{n} empty pak file(s), e.g. {first}, with {have} PlayGo chunks: the game loads them and crashes "
+                "at start", n=len(need_pak["empty"]), first=need_pak["empty"][0], have=have)
         elif need_pak:
             own("playgo.chunks", "PlayGo", "pass", None,
                 "{have} PlayGo chunk(s), enough for the game's pak files (up to chunk {chunk})", have=have,

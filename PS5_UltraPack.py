@@ -8656,7 +8656,7 @@ class LibraryCheckView:
         return any(x["check"] == "playgo.chunks" and x["level"] == "warn" for x in r.get("rows") or [])
 
     def _insert(self, r: dict):
-        # a PlayGo warning stays listed: it may need a rebuild once a console test shows the cure
+        # a PlayGo warning (no readable chunk file) stays listed even when the package is otherwise fine
         if self.only_bad_var.get() and r["state"] == "ok" and not self._playgo_warning(r):
             return
         tag = "problem" if r["state"] == "ok" and self._playgo_warning(r) else r["state"]
