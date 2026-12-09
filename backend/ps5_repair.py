@@ -490,8 +490,10 @@ def examine(pkg, scratch=None, neighbours: bool = False, full: bool = False, on_
         if entries is not None and want("leftovers"):
             out["leftovers"] = dump_leftovers(entries)
         if entries is not None and want("playgo"):
-            pg = _pkg_member(pkg, "sce_sys/playgo-chunk.dat", entries, Path(td))
-            out["playgo"] = {"chunks": playgo_chunk_count(pg), "need": pak_chunk_need(entries)}
+            # the chunk file is read only for a game with pak files that depend on chunks
+            need = pak_chunk_need(entries)
+            pg = _pkg_member(pkg, "sce_sys/playgo-chunk.dat", entries, Path(td)) if need else None
+            out["playgo"] = {"chunks": playgo_chunk_count(pg), "need": need}
         out["ucp"] = []
         for path in sorted(p for p in lower if p.endswith(".ucp") and p.startswith(UCP_DIRS) and want("trophies")):
             data = _pkg_member(pkg, path, entries, Path(td))
@@ -714,7 +716,9 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
     pg = info.get("playgo")
     if pg is not None:
         have, need_pak = pg.get("chunks"), pg.get("need")
-        if have is None:
+        if not need_pak:
+            own("playgo.chunks", "PlayGo", "pass", None, "no pak files that depend on PlayGo chunks")
+        elif have is None:
             own("playgo.chunks", "PlayGo", "warn", None, "no readable playgo-chunk.dat in the package")
         elif need_pak and need_pak["chunk"] >= have:
             # console-verified: with too few chunks the engine never mounts that pak
@@ -726,12 +730,10 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
             own("playgo.chunks", "PlayGo", "fail", FIX_PLAYGO,
                 "{n} empty pak file(s), e.g. {first}, with {have} PlayGo chunks: the game loads them and crashes "
                 "at start", n=len(need_pak["empty"]), first=need_pak["empty"][0], have=have)
-        elif need_pak:
+        else:
             own("playgo.chunks", "PlayGo", "pass", None,
                 "{have} PlayGo chunk(s), enough for the game's pak files (up to chunk {chunk})", have=have,
                 chunk=need_pak["chunk"])
-        else:
-            own("playgo.chunks", "PlayGo", "pass", None, "{have} PlayGo chunk(s)", have=have)
     ampr = info.get("ampr") or {}
     if ampr.get("emu") and not ampr.get("index"):
         own("ampr.index", "AMPR", "fail", FIX_REBUILD,

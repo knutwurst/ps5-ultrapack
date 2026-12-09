@@ -350,7 +350,8 @@ class PlayGoChunks(unittest.TestCase):
                          ("fail", r.FIX_PLAYGO))
         self.assertEqual(row({"chunks": 3, "need": need})["level"], "pass")
         self.assertEqual(row({"chunks": 1, "need": None})["level"], "pass")
-        self.assertEqual(row({"chunks": None, "need": None})["level"], "warn")
+        self.assertEqual(row({"chunks": None, "need": None})["level"], "pass")      # nothing depends on chunks
+        self.assertEqual(row({"chunks": None, "need": need})["level"], "warn")
         # enough chunks but an empty pak: the game crashes loading it
         empty = dict(need, chunk=2, empty=["a/pakchunk2-ps5.pak"])
         self.assertEqual(row({"chunks": 100, "need": empty})["level"], "fail")
