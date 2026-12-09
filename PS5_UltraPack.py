@@ -8366,6 +8366,12 @@ class Ps5RepairView:
 class LibraryCheckView:
     """Checks every .pkg below a folder in place; defects become rebuild jobs that replace them once checked."""
     MARK = {"ok": "✓", "rebuild": "✗", "problem": "!", "error": "!", "wait": "·"}
+    # one tick per check, roughly fastest first; the keys are ps5_repair.CHECKS
+    CHECKS = (("firmware", "Firmware requirement"), ("param", "Settings in param.json"),
+              ("keystone", "Save key (keystone)"), ("leftovers", "Dump-tool leftovers"),
+              ("playgo", "PlayGo chunks"), ("ampr", "AMPR index"), ("trophies", "Trophies and activities"),
+              ("complete", "Completeness"), ("structure", "Package structure and checksums"),
+              ("ps4", "PS4 packages"), ("thorough", "Thorough: read all game data (slow)"))
 
     def __init__(self, parent, app):
         self.app = app
@@ -8394,12 +8400,31 @@ class LibraryCheckView:
         self.scan_btn = ctk.CTkButton(row, text="Check", width=90, fg_color=BTN, hover_color=BTN_HOVER,
                                       text_color=WHITE, border_width=1, border_color=BTN_BORDER, command=self._scan_or_stop)
         self.scan_btn.pack(side="left", padx=(6, 0))
+        # every check can be ticked off on its own; all on by default, the choice is kept
+        off = set(load_settings().get("library_checks_off") or [])
+        self.check_vars = {k: tk.BooleanVar(value=k not in off) for k, _t in self.CHECKS}
+        cbox = ctk.CTkFrame(v, fg_color="transparent")
+        cbox.grid(row=3, column=0, sticky="ew", padx=18, pady=(6, 2))
+        chead = ctk.CTkFrame(cbox, fg_color="transparent")
+        chead.grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 2))
+        ctk.CTkLabel(chead, text="Checks:", text_color=MUTED, font=ctk.CTkFont(size=12)).pack(side="left")
+        for label, val in (("All", True), ("None", False)):
+            ctk.CTkButton(chead, text=label, width=56, height=22, fg_color=BTN, hover_color=BTN_HOVER,
+                          text_color=WHITE, border_width=1, border_color=BTN_BORDER, font=ctk.CTkFont(size=11),
+                          command=lambda val=val: self._set_all_checks(val)).pack(side="left", padx=(8, 0))
+        for i, (key, text) in enumerate(self.CHECKS):
+            ctk.CTkCheckBox(cbox, text=text, variable=self.check_vars[key], fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                            text_color=MUTED, checkbox_width=16, checkbox_height=16,
+                            command=self._save_checks).grid(row=1 + i // 4, column=i % 4, sticky="w",
+                                                            padx=(0, 18), pady=2)
         self.status_var = TextVar(value="Pick a folder and press Check. Packages are only read.")
         ctk.CTkLabel(v, textvariable=self.status_var, text_color=MUTED, anchor="w", justify="left",
-                     wraplength=900).grid(row=3, column=0, sticky="ew", padx=18, pady=(2, 6))
+                     wraplength=900).grid(row=4, column=0, sticky="ew", padx=18, pady=(2, 6))
+        v.grid_rowconfigure(4, weight=0)
+        v.grid_rowconfigure(5, weight=1)
         _pal = style_tree(v, "Lib.Treeview", self.app.kit)
         tframe = ctk.CTkFrame(v, fg_color=PANEL, corner_radius=8)
-        tframe.grid(row=4, column=0, sticky="nsew", padx=18, pady=(0, 6))
+        tframe.grid(row=5, column=0, sticky="nsew", padx=18, pady=(0, 6))
         self.tree = ttk.Treeview(tframe, columns=("pkg", "result"), style="Lib.Treeview", selectmode="browse")
         for col, text, w in (("#0", "", 34), ("pkg", "Package", 330), ("result", "Result", 560)):
             self.tree.heading(col, text=tr(text), anchor="w")
@@ -8418,16 +8443,13 @@ class LibraryCheckView:
         vsb.pack(side="right", fill="y", pady=6)
         fit_columns(self.tree)
         bottom = ctk.CTkFrame(v, fg_color="transparent")
-        bottom.grid(row=5, column=0, sticky="ew", padx=18, pady=(0, 14))
+        bottom.grid(row=6, column=0, sticky="ew", padx=18, pady=(0, 14))
         self.only_bad_var = tk.BooleanVar(value=False)
         ctk.CTkCheckBox(bottom, text="Show only packages with problems", variable=self.only_bad_var, fg_color=ACCENT,
                         hover_color=ACCENT_HOVER, text_color=MUTED, checkbox_width=16, checkbox_height=16,
                         command=self._render).pack(side="left")
-        # every block of the game data against its checksum: reads every byte of each package
-        self.deep_var = tk.BooleanVar(value=False)
-        ctk.CTkCheckBox(bottom, text="Thorough: read all game data (slow)", variable=self.deep_var,
-                        fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=MUTED, checkbox_width=16,
-                        checkbox_height=16).pack(side="left", padx=(16, 0))
+        # "Thorough" reads every byte of each package; it is one of the ticks above
+        self.deep_var = self.check_vars["thorough"]
         self.rebuild_btn = ctk.CTkButton(bottom, text="Rebuild broken", width=160, fg_color=ACCENT,
                                          hover_color=ACCENT_HOVER, text_color=ON_ACCENT, command=self.rebuild,
                                          state="disabled")
@@ -8446,12 +8468,25 @@ class LibraryCheckView:
             self.root_var.set(d)
             self.scan()
 
+    def _chosen_checks(self) -> set:
+        return {k for k, var in self.check_vars.items() if var.get()}
+
+    def _save_checks(self):
+        save_settings({"library_checks_off": sorted(k for k, var in self.check_vars.items() if not var.get())})
+        self._refresh_buttons()
+
+    def _set_all_checks(self, on: bool):
+        for var in self.check_vars.values():
+            var.set(on)
+        self._save_checks()
+
     def _broken(self) -> list[dict]:
         return [r for r in self._results if r["state"] == "rebuild"]
 
     def _refresh_buttons(self):
         n = len(self._broken())
-        self.scan_btn.configure(text=tr("Stop") if self._busy else tr("Check"))
+        self.scan_btn.configure(text=tr("Stop") if self._busy else tr("Check"),
+                                state="normal" if self._busy or self._chosen_checks() else "disabled")
         self.rebuild_btn.configure(text=tr("Rebuild broken ({n})", n=n) if n else tr("Rebuild broken"),
                                    state="normal" if n and not self._busy else "disabled")
 
@@ -8464,11 +8499,15 @@ class LibraryCheckView:
 
     def scan(self):
         root = Path((self.root_var.get() or "").strip())
-        if self._busy or not root.is_dir():
+        checks = self._chosen_checks()            # Tk variables: read them here, not on the worker
+        if self._busy or not root.is_dir() or not checks:
             if not root.is_dir():
                 self.status_var.set("This folder does not exist.")
+            elif not checks:
+                self.status_var.set("Tick at least one check.")
             return
         save_settings({"library_check_root": str(root)})
+        self._ran_checks = checks
         self._busy = True
         self._stop.clear()
         self._results = []
@@ -8478,13 +8517,17 @@ class LibraryCheckView:
         self.status_var.set("Looking for packages…")
         fw = _ps5_console_fw()
         scratch = None                            # examine() writes only a few small files
-        deep = bool(self.deep_var.get())          # a Tk variable: read it here, not on the worker
+        deep = "thorough" in checks
+        ps5_checks = None if len(checks) == len(self.CHECKS) else checks
 
         def work():
             m = _ps5_repair_module()
             try:
                 pkgs = m.library_packages(root)
-                images = m.library_images(root)      # dumps not yet built: checked for completeness only
+                # dumps not yet built: checked for completeness only
+                images = m.library_images(root) if "complete" in checks else []
+                if "ps4" not in checks:
+                    pkgs = [p for p in pkgs if not m.fpkg.is_ps4(p)]
             except Exception as e:
                 self._q.put(("done", str(e)))
                 return
@@ -8500,7 +8543,8 @@ class LibraryCheckView:
                         info = m.examine_ps4(p, full=deep)
                     else:
                         info = m.examine(p, scratch=scratch, full=deep, should_stop=self._stop.is_set,
-                                         on_progress=lambda pct, name=p.name: self._q.put(("deep", (name, pct))))
+                                         on_progress=lambda pct, name=p.name: self._q.put(("deep", (name, pct))),
+                                         checks=ps5_checks)
                     res = m.verdict(info, fw)
                 except Exception as e:
                     res = {"state": "error", "game": False, "reasons": [str(e)], "rows": []}
@@ -8556,7 +8600,15 @@ class LibraryCheckView:
                       "{n} packages checked: {ok} fine, {bad} to rebuild, {other} with problems a rebuild cannot fix.",
                       ok=n - bad - other, bad=bad, other=other)
         text += " " + self._ballast_text()
-        return text + " " + tr("Report: {path}", path=str(self._report_path()))
+        part = self._partial_text()
+        return text + (" " + part if part else "") + " " + tr("Report: {path}", path=str(self._report_path()))
+
+    def _partial_text(self) -> str:
+        """names the checks that ran when not all of them did"""
+        ran = getattr(self, "_ran_checks", None)
+        if not ran or len(ran) == len(self.CHECKS):
+            return ""
+        return tr("Only these checks ran: {names}.", names=", ".join(tr(t) for k, t in self.CHECKS if k in ran))
 
     def _ballast_text(self) -> str:
         """what dump-tool leftovers take in the checked packages, and so what a rebuild would free"""
@@ -8571,7 +8623,8 @@ class LibraryCheckView:
     def _hints(r: dict) -> list[str]:
         """hints that leave a package fine, e.g. a folder the dump tool left in it"""
         return [_ps5_row_text(x) for x in r.get("rows") or []
-                if x["level"] == "warn" and str(x["check"]).startswith(("inner.leftover.", "inner.complete", "eboot.magic"))]
+                if x["level"] == "warn" and str(x["check"]).startswith(("inner.leftover.", "inner.complete", "eboot.magic",
+                                                                        "playgo.chunks"))]
 
     def _label(self, r: dict) -> str:
         text = self._label_text(r)
@@ -8598,10 +8651,16 @@ class LibraryCheckView:
         root = (self.root_var.get() or "").strip().rstrip("/\\")
         return p[len(root):].lstrip("/\\") if root and p.startswith(root) else p
 
+    @staticmethod
+    def _playgo_warning(r: dict) -> bool:
+        return any(x["check"] == "playgo.chunks" and x["level"] == "warn" for x in r.get("rows") or [])
+
     def _insert(self, r: dict):
-        if self.only_bad_var.get() and r["state"] == "ok":
+        # a PlayGo warning stays listed: it may need a rebuild once a console test shows the cure
+        if self.only_bad_var.get() and r["state"] == "ok" and not self._playgo_warning(r):
             return
-        self.tree.insert("", "end", text=self.MARK.get(r["state"], "·"), tags=(r["state"],),
+        tag = "problem" if r["state"] == "ok" and self._playgo_warning(r) else r["state"]
+        self.tree.insert("", "end", text=self.MARK.get(tag, "·"), tags=(tag,),
                          values=(self._rel(r["path"]), self._label(r)))
 
     def _render(self):
@@ -8613,8 +8672,11 @@ class LibraryCheckView:
         return Path(APP_DIR) / "library_check.txt"
 
     def _write_report(self):
+        ran = getattr(self, "_ran_checks", None) or {k for k, _t in self.CHECKS}
         lines = [f"{APP_NAME} library check, {time.strftime('%Y-%m-%d %H:%M')}",
-                 f"Folder: {self.root_var.get().strip()}", ""]
+                 f"Folder: {self.root_var.get().strip()}",
+                 "Checks: " + ("all" if len(ran) == len(self.CHECKS)
+                               else ", ".join(t for k, t in self.CHECKS if k in ran)), ""]
         for r in self._results:
             lines.append(f"[{r['state'].upper():7}] {r['path']}")
             lines += [f"          {x}" for x in r["reasons"]]

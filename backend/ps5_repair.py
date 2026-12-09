@@ -24,6 +24,35 @@ DEFAULT_KEYSTONE_FINGERPRINT = "9320F0D8DF5B1D9539508DA1CE060D9D37E0F4AFA9957689
 
 _FW = re.compile(r"^(?:0x)?([0-9a-fA-F]{2})([0-9a-fA-F]{2})[0-9a-fA-F]{12}$")
 
+# the checks a library scan can run one by one, roughly fastest first; None everywhere means all of them
+CHECKS = ("firmware", "param", "keystone", "leftovers", "playgo", "ampr", "trophies", "complete", "structure",
+          "ps4", "thorough")
+# Unreal Engine pak files: pakchunkN goes with PlayGo chunk N
+_PAKCHUNK = re.compile(r"(?:^|/)pakchunk(\d+)[^/]*\.(?:pak|utoc|ucas)$", re.IGNORECASE)
+
+
+def _wants(checks, key: str) -> bool:
+    return checks is None or key in checks
+
+
+def playgo_chunk_count(data: bytes | None) -> int | None:
+    """chunk count of a playgo-chunk.dat: 'plgx' at 0, u16 chunk count at 0x0A"""
+    if not data or len(data) < 12 or data[:4] != b"plgx":
+        return None
+    return struct.unpack_from("<H", data, 0x0A)[0]
+
+
+def pak_chunk_need(entries) -> dict | None:
+    """the highest PlayGo chunk the game's pak files go with, from non-empty pakchunkN files"""
+    best = None
+    for e in entries:
+        if e.get("type") != "file" or not int(e.get("size") or 0):
+            continue
+        m = _PAKCHUNK.search(str(e.get("path", "")))
+        if m and (best is None or int(m.group(1)) > best["chunk"]):
+            best = {"chunk": int(m.group(1)), "path": str(e["path"])}
+    return best
+
 
 # UCP: SHA-1 at 0x1C over the file (field zeroed); console checks it, LibProsperoPkg leaves it stale
 UCP_MAGIC = 0xB228C60A
@@ -408,12 +437,14 @@ def dump_leftovers(entries) -> list[dict]:
 
 
 def examine(pkg, scratch=None, neighbours: bool = False, full: bool = False, on_progress=None,
-            should_stop=None) -> dict:
+            should_stop=None, checks=None) -> dict:
     """reads the package in place; scratch only gets a few small files. full also checks every
-    image block against its checksum, which reads the whole package"""
+    image block against its checksum, which reads the whole package. checks: the keys of CHECKS
+    to run (None: all); a check that is left out reads nothing and reports nothing"""
     pkg = Path(pkg)
+    want = lambda key: _wants(checks, key)
     out = {"ident": {}, "results": [], "param": None, "files": 0, "keystone": None, "keystone_fp": "",
-           "sfo": False, "error": ""}
+           "sfo": False, "error": "", "checks": None if checks is None else sorted(checks)}
     if is_lih(pkg):
         # a third-party backport or patch wrapper: not a regular package, nothing here can read or rebuild it
         out["lih"] = True
@@ -424,33 +455,46 @@ def examine(pkg, scratch=None, neighbours: bool = False, full: bool = False, on_
         out["error"] = f"not a readable PS5 package: {e}; the file is {_magic_text(pkg)}"
         return out
     with tempfile.TemporaryDirectory(prefix="ultrapack_ps5check_", dir=scratch) as td:
-        lines: list[str] = []
-        fpkg.validate(pkg, json_out=True, temp_dir=td, on_line=lines.append)
-        text = "\n".join(lines)
-        try:
-            out["results"] = json.loads(text[text.index("{"):])["results"]
-        except (ValueError, KeyError):
-            out["error"] = "the validate checklist did not run: " + (lines[-1] if lines else "no output")
-        try:
-            entries = fpkg.list_inner(pkg).get("entries") or []
-        except Exception as e:
-            out["error"] = out["error"] or f"the image cannot be listed: {e}"
-            return out
-        out["files"] = sum(1 for e in entries if e.get("type") == "file")
-        # OS junk (._trophy00.ucp and the like) is never a game file: no check reads it
-        from mkpfs.utils import is_ignored_name
-        entries = [e for e in entries
-                   if not any(is_ignored_name(part) for part in str(e.get("path", "")).split("/") if part)]
-        lower = {str(e.get("path", "")).lower(): e for e in entries}
-        out["leftovers"] = dump_leftovers(entries)
+        if want("structure"):
+            lines: list[str] = []
+            fpkg.validate(pkg, json_out=True, temp_dir=td, on_line=lines.append)
+            text = "\n".join(lines)
+            try:
+                out["results"] = json.loads(text[text.index("{"):])["results"]
+            except (ValueError, KeyError):
+                out["error"] = "the validate checklist did not run: " + (lines[-1] if lines else "no output")
+        if not any(want(k) for k in ("firmware", "param", "keystone", "leftovers", "playgo", "ampr", "trophies")):
+            entries = None
+        else:
+            try:
+                entries = fpkg.list_inner(pkg).get("entries") or []
+            except Exception as e:
+                out["error"] = out["error"] or f"the image cannot be listed: {e}"
+                return out
+        if entries is not None:
+            out["files"] = sum(1 for e in entries if e.get("type") == "file")
+            # OS junk (._trophy00.ucp and the like) is never a game file: no check reads it
+            from mkpfs.utils import is_ignored_name
+            entries = [e for e in entries
+                       if not any(is_ignored_name(part) for part in str(e.get("path", "")).split("/") if part)]
+            lower = {str(e.get("path", "")).lower(): e for e in entries}
+        else:
+            lower = {}
+        if entries is not None and want("leftovers"):
+            out["leftovers"] = dump_leftovers(entries)
+        if entries is not None and want("playgo"):
+            pg = _pkg_member(pkg, "sce_sys/playgo-chunk.dat", entries, Path(td))
+            out["playgo"] = {"chunks": playgo_chunk_count(pg), "need": pak_chunk_need(entries)}
         out["ucp"] = []
-        for path in sorted(p for p in lower if p.endswith(".ucp") and p.startswith(UCP_DIRS)):
+        for path in sorted(p for p in lower if p.endswith(".ucp") and p.startswith(UCP_DIRS) and want("trophies")):
             data = _pkg_member(pkg, path, entries, Path(td))
             if data is not None:
                 out["ucp"].append({"path": lower[path]["path"], "problem": ucp_problem(data),
                                    "digest_ok": ucp_digest_ok(data)})
-        out["ampr"] = {"emu": "fakelib/libsceampr.sprx" in lower, "index": "ampr_emu.index" in lower, "bad": []}
-        if out["ampr"]["index"]:
+        if want("ampr"):
+            out["ampr"] = {"emu": "fakelib/libsceampr.sprx" in lower, "index": "ampr_emu.index" in lower,
+                           "bad": []}
+        if want("ampr") and out["ampr"]["index"]:
             data = _pkg_member(pkg, "ampr_emu.index", entries, Path(td))
             try:
                 sizes = {p: int(e.get("size") or 0) for p, e in lower.items() if e.get("type") == "file"}
@@ -463,22 +507,26 @@ def examine(pkg, scratch=None, neighbours: bool = False, full: bool = False, on_
                     out["ampr"]["first_sizes"] = (rows_.get("/app0/" + first), sizes.get(first))
             except ValueError as e:
                 out["ampr"]["error"] = str(e)
-        out["sfo"] = any(str(e.get("path", "")).lower() == "sce_sys/param.sfo" for e in entries)
-        ks = _pkg_member(pkg, "sce_sys/keystone", entries, Path(td))
-        out["keystone"] = ks is not None
-        if ks is not None and len(ks) == 96:
-            out["keystone_fp"] = ks[0x20:0x40].hex().upper()
-        pj = _pkg_member(pkg, "sce_sys/param.json", entries, Path(td))
+        if want("param"):
+            out["sfo"] = "sce_sys/param.sfo" in lower
+        if want("keystone"):
+            ks = _pkg_member(pkg, "sce_sys/keystone", entries, Path(td))
+            out["keystone"] = ks is not None
+            if ks is not None and len(ks) == 96:
+                out["keystone_fp"] = ks[0x20:0x40].hex().upper()
+        pj = _pkg_member(pkg, "sce_sys/param.json", entries, Path(td)) \
+            if entries is not None and (want("param") or want("firmware")) else None
         if pj is not None:
             try:
                 out["param"] = json.loads(pj.decode("utf-8", errors="replace"))
             except ValueError:
                 pass
-    try:
-        out["complete"] = fpkg.completeness(pkg)
-    except Exception as e:
-        out["complete"] = {"checkable": False, "reason": str(e)}
-    if full:
+    if want("complete"):
+        try:
+            out["complete"] = fpkg.completeness(pkg)
+        except Exception as e:
+            out["complete"] = {"checkable": False, "reason": str(e)}
+    if full and want("thorough"):
         try:
             out["blocks"] = fpkg.verify_blocks(pkg, on_progress=on_progress, should_stop=should_stop) \
                 or {"stopped": True}
@@ -547,11 +595,12 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
         # own rows keep their English template so the UI can translate them
         rows.append({"check": check, "group": group, "level": level, "fix": fix,
                      "tmpl": tmpl, "args": args, "text": tmpl.format(**args)})
-    if is_added_kernel(param.get("kernel")):
+    wants = lambda key: _wants(info.get("checks"), key)
+    if wants("param") and is_added_kernel(param.get("kernel")):
         own("param.kernel", "param.json", "fail", FIX_REBUILD,
             "memory settings (kernel) that an older UltraPack copied in from another game; "
             "the game has none of its own, a rebuild takes them out")
-    need = fw_text(param.get("requiredSystemSoftwareVersion"))
+    need = fw_text(param.get("requiredSystemSoftwareVersion")) if wants("firmware") else ""
     need = "" if need == "0.00" else need          # no requirement
     have = fw_tuple(console_fw) if console_fw else None
     if need and have and (fw_tuple(need) or (0, 0)) > have:
@@ -655,6 +704,23 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
                 "{name}: its checksum does not match (the console checks it)", name=name)
         else:
             own("ucp." + name, group, "pass", None, "{name}: checksum matches", name=name)
+    pg = info.get("playgo")
+    if pg is not None:
+        have, need_pak = pg.get("chunks"), pg.get("need")
+        if have is None:
+            own("playgo.chunks", "PlayGo", "warn", None, "no readable playgo-chunk.dat in the package")
+        elif need_pak and need_pak["chunk"] >= have:
+            # a warning until a console test shows what a correct package needs
+            own("playgo.chunks", "PlayGo", "warn", None,
+                "{path} goes with PlayGo chunk {chunk}, the package has {have} chunk(s): the game may never "
+                "load it (raw text keys, missing graphics)", path=need_pak["path"], chunk=need_pak["chunk"],
+                have=have)
+        elif need_pak:
+            own("playgo.chunks", "PlayGo", "pass", None,
+                "{have} PlayGo chunk(s), enough for the game's pak files (up to chunk {chunk})", have=have,
+                chunk=need_pak["chunk"])
+        else:
+            own("playgo.chunks", "PlayGo", "pass", None, "{have} PlayGo chunk(s)", have=have)
     ampr = info.get("ampr") or {}
     if ampr.get("emu") and not ampr.get("index"):
         own("ampr.index", "AMPR", "fail", FIX_REBUILD,
@@ -699,11 +765,11 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
     if patch and info.get("related") is not None and not any(not r["update"] for r in info["related"]):
         own("update.base", "Updates", "info", None,
             "no game package of this title next to it; the update needs the game installed first")
-    markers = [k for k in PATCH_MARKERS if k in param]
+    markers = [k for k in PATCH_MARKERS if k in param] if wants("param") else []
     if markers and not patch:
         own("param.patch", "Updates", "warn", FIX_REBUILD,
             "marked as a patch applied over a base ({keys}) although it is a full game", keys=", ".join(markers))
-    if str(param.get("versionFileUri") or "").strip() and not patch:
+    if wants("param") and str(param.get("versionFileUri") or "").strip() and not patch:
         own("param.versionFileUri", "Updates", "info", FIX_STANDALONE, "the game asks Sony's update server at start")
     if info.get("sfo"):
         own("image.param.sfo", "Package", "fail", FIX_REBUILD,

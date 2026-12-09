@@ -326,6 +326,44 @@ class LihAndBackportMagic(unittest.TestCase):
         self.assertEqual(v["state"], "ok")
 
 
+class PlayGoChunks(unittest.TestCase):
+    def test_chunk_count_and_the_pak_chunks_a_game_needs(self):
+        dat = b"plgx" + bytes(6) + (3).to_bytes(2, "little") + bytes(20)
+        self.assertEqual(r.playgo_chunk_count(dat), 3)
+        self.assertIsNone(r.playgo_chunk_count(b"nope" + bytes(20)))
+        self.assertIsNone(r.playgo_chunk_count(None))
+        entries = [{"path": "game/content/paks/pakchunk0-ps5.pak", "type": "file", "size": 9},
+                   {"path": "game/content/paks/pakchunk1-ps5.utoc", "type": "file", "size": 5},
+                   {"path": "game/content/paks/pakchunk2-ps5.pak", "type": "file", "size": 0},
+                   {"path": "game/content/paks", "type": "dir"}]
+        self.assertEqual(r.pak_chunk_need(entries), {"chunk": 1, "path": "game/content/paks/pakchunk1-ps5.utoc"})
+        self.assertEqual(r.pak_chunk_need(entries[:1] + entries[2:])["chunk"], 0)
+        self.assertIsNone(r.pak_chunk_need(entries[2:]))          # an empty pak needs nothing
+
+    def test_findings(self):
+        def row(pg):
+            return next(x for x in r.findings({"playgo": pg}) if x["check"] == "playgo.chunks")
+        need = {"chunk": 1, "path": "a/pakchunk1-ps5.pak"}
+        self.assertEqual(row({"chunks": 1, "need": need})["level"], "warn")
+        self.assertEqual(row({"chunks": 3, "need": need})["level"], "pass")
+        self.assertEqual(row({"chunks": 1, "need": None})["level"], "pass")
+        self.assertEqual(row({"chunks": None, "need": None})["level"], "warn")
+        # a warning only: no rebuild is offered until a console test shows what a correct package needs
+        v = r.verdict({"ident": {"content_type": 32}, "playgo": {"chunks": 1, "need": need}})
+        self.assertEqual(v["state"], "ok")
+        self.assertFalse([x for x in r.findings({}) if x["check"] == "playgo.chunks"])
+
+    def test_left_out_checks_report_nothing(self):
+        info = {"param": {"requiredSystemSoftwareVersion": "0x0a00000000000000", "versionFileUri": "x",
+                          "kernel": dict(r.ADDED_KERNEL)}, "checks": ["playgo"]}
+        self.assertEqual(r.findings(info), [])
+        info["checks"] = ["firmware"]
+        self.assertEqual([x["check"] for x in r.findings(info)], ["console.firmware"])
+        info["checks"] = None
+        self.assertTrue({"param.kernel", "console.firmware", "param.versionFileUri"}
+                        <= {x["check"] for x in r.findings(info)})
+
+
 class AmprIndex(unittest.TestCase):
     def test_index_against_the_files(self):
         idx = r.ampr_index_rows(_ampr_index({"/app0/eboot.bin": 10, "/app0/data/a.bin": 5,
