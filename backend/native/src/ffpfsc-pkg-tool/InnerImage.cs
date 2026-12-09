@@ -201,6 +201,14 @@ internal sealed class InnerImage : IDisposable
         }
     }
 
+    // a range of one contiguous file, decoded block-wise; null for legacy zlib or scattered files
+    public byte[]? ReadFileRange(PfsReader.File file, long offset, int length)
+    {
+        if (file.flags.HasFlag(InodeFlags.compressed) || file.blocks != null) return null;
+        if (offset < 0 || length < 0 || offset + length > file.size) return null;
+        return _blocks.DecompressRange(file.offset + offset, length);
+    }
+
     // a logical range through the library's own decoder, for bytes no span of ours covers; threads share the stream
     public byte[] ReadRangeShared(long offset, int length)
     {

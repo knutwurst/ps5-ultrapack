@@ -1042,55 +1042,113 @@ def test_rebuild_drops_the_added_kernel(r: Runner):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def make_ue_pak(path: Path, files: dict) -> None:
+    """a minimal Unreal pak (version 11, stored entries, full directory index)"""
+    def fstr(t: str) -> bytes:
+        b = t.encode("utf-8") + b"\0"
+        return struct.pack("<i", len(b)) + b
+    body, enc, dirs = bytearray(), bytearray(), {}
+    for name, data in files.items():
+        off = len(body)
+        body += struct.pack("<QQQI", 0, len(data), len(data), 0) + hashlib.sha1(data).digest() + b"\0" + bytes(4)
+        body += data
+        d, _, fn = name.rpartition("/")
+        dirs.setdefault(d + "/", []).append((fn, len(enc)))
+        enc += struct.pack("<III", (1 << 31) | (1 << 30), off, len(data))
+    fdi = struct.pack("<i", len(dirs))
+    for d, fs in dirs.items():
+        fdi += fstr(d) + struct.pack("<i", len(fs)) + b"".join(fstr(fn) + struct.pack("<i", eo) for fn, eo in fs)
+    fdi_off = len(body)
+    body += fdi
+    idx_off = len(body)
+    idx = (fstr("../../../") + struct.pack("<iQ", len(files), 0) + struct.pack("<i", 0) + struct.pack("<i", 1)
+           + struct.pack("<qq", fdi_off, len(fdi)) + hashlib.sha1(fdi).digest() + struct.pack("<i", len(enc))
+           + bytes(enc) + struct.pack("<i", 0))
+    body += idx
+    body += bytes(16) + b"\0" + struct.pack("<IiqQ", 0x5A6F12E1, 11, idx_off, len(idx)) + hashlib.sha1(idx).digest()
+    body += bytes(32 * 5)
+    path.write_bytes(bytes(body))
+
+
 def test_unreal_paks_get_playgo_chunks(r: Runner):
-    # an Unreal game ties pakchunkN to PlayGo chunk N; a dump without PlayGo files got one chunk and the
-    # engine never loaded pakchunk1; an empty pakchunk2 crashed the game once every chunk counted as there
-    src = r.work / "ue_src"; shutil.rmtree(src, ignore_errors=True)
-    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
-    paks = src / "game" / "content" / "paks"; paks.mkdir(parents=True)
-    for name, size in (("pakchunk0-ps5.pak", 70000), ("pakchunk1-ps5.pak", 339), ("pakchunk1-ps5.ucas", 90000),
-                       ("pakchunk1-ps5.utoc", 3000), ("pakchunk2-ps5.pak", 0), ("pakchunk2-ps5.ucas", 0),
-                       ("pakchunk2-ps5.utoc", 0)):
-        (paks / name).write_bytes(os.urandom(size))
-    for f in (src / "sce_sys").glob("playgo-*"):
-        f.unlink()
-    a, b, c = r.work / "ue_new", r.work / "ue_old", r.work / "ue_rebuilt"
-    for d in (a, b, c):
-        shutil.rmtree(d, ignore_errors=True); d.mkdir()
+    # an Unreal game can tie paks to PlayGo chunks (CustomChunkMapping); a dump without PlayGo files got one
+    # chunk and the engine never loaded pakchunk1; an empty pakchunk2 crashed the game once every chunk
+    # counted as installed (console-verified). A game without such a mapping is built as before
+    ini = ("[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+           + "".join(f'+CustomChunkMapping=(Pattern="game/content/paks/pakchunk{n}-ps5.pak",ChunkId={n},Type=Main)\n'
+                     for n in range(3))).encode()
     ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099",
            "--mode", "kraken", "--kraken-backend", "builtin"]
-    rc, log = r.run_tool(["build", str(src), str(a), *ids])
-    new = next(a.glob("*.pkg"), None)
-    r.check("ue.chunks-from-paks", rc == 0 and new is not None and "go up to PlayGo chunk 2; building 3 chunks" in log
-            and "left out 3 empty pak file(s)" in log, "3 chunks, empty paks left out", log[-400:])
-    if new is None:
-        return
     sys.path.insert(0, str(BACKEND))
     import ps5_repair as _pr
-    rc, listing = r.run_tool(["list-inner", str(new)])
-    names = [e["path"] for e in json.loads(listing).get("entries", [])] if rc == 0 else []
-    v = _pr.verdict(_pr.examine(new))
-    pg = next((x for x in v["rows"] if x["check"] == "playgo.chunks"), {})
-    r.check("ue.package", "game/content/paks/pakchunk1-ps5.ucas" in names
-            and not any("pakchunk2" in n for n in names) and pg.get("level") == "pass" and v["state"] == "ok",
-            "pakchunk1 in, empty pakchunk2 out, Verify PKGs passes it", f"{pg} {v['state']} {names[-6:]}")
-    # a package built the old way: one chunk; Verify PKGs offers the rebuild that regenerates PlayGo
-    rc, log = r.run_tool(["build", str(src), str(b), *ids, "--playgo-chunks", "1"])
-    old = next(b.glob("*.pkg"), None)
-    if not r.check("ue.old-package", rc == 0 and old is not None, "built with one chunk", log[-300:]):
-        return
-    v = _pr.verdict(_pr.examine(old))
-    pg = next((x for x in v["rows"] if x["check"] == "playgo.chunks"), {})
-    r.check("ue.old-flagged", v["state"] == "rebuild" and pg.get("fix") == _pr.FIX_PLAYGO,
-            "one chunk for pakchunk1: rebuild with PlayGo regenerated", f"{v['state']} {pg}")
-    rc, log = r.run_cli([str(old), str(c), "--to", "pkg", "--rebuild", "--copy-mode", "keep", "--fpkg-regen-playgo",
-                         "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin"])
-    fixed = next(c.rglob("*.pkg"), None)
-    v2 = _pr.verdict(_pr.examine(fixed)) if fixed else {"state": "missing", "rows": []}
-    r.check("ue.rebuild-fixes-it", rc == 0 and v2["state"] == "ok"
-            and any(x["check"] == "playgo.chunks" and x["level"] == "pass" for x in v2["rows"]),
-            "the rebuilt package passes", f"rc={rc} {v2['state']} {log[-300:]}")
-    for d in (src, a, b, c):
+    made = []
+    for label, cfg in (("mapped", ini), ("plain", b"[Core.Log]\n")):
+        src = r.work / f"ue_{label}_src"; shutil.rmtree(src, ignore_errors=True)
+        shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+        paks = src / "game" / "content" / "paks"; paks.mkdir(parents=True)
+        make_ue_pak(paks / "pakchunk0-ps5.pak", {"Game/Platforms/PS5/Config/PS5Engine.ini": cfg,
+                                                  "Game/Content/data.bin": os.urandom(70000)})
+        for name, size in (("pakchunk1-ps5.pak", 339), ("pakchunk1-ps5.ucas", 90000), ("pakchunk1-ps5.utoc", 3000),
+                           ("pakchunk2-ps5.pak", 0), ("pakchunk2-ps5.ucas", 0), ("pakchunk2-ps5.utoc", 0)):
+            (paks / name).write_bytes(os.urandom(size))
+        for f in (src / "sce_sys").glob("playgo-*"):
+            f.unlink()
+        made.append(src)
+        rc, listing = r.run_tool(["ue-chunks", str(src)])
+        got = json.loads(listing) if rc == 0 else {}
+        r.check(f"ue.{label}.read", got.get("chunks") == (3 if label == "mapped" else 0),
+                "the tool reads the mapping from the pak", str(got))
+        out = r.work / f"ue_{label}_out"; shutil.rmtree(out, ignore_errors=True); out.mkdir(); made.append(out)
+        rc, log = r.run_tool(["build", str(src), str(out), *ids])
+        pkg = next(out.glob("*.pkg"), None)
+        if label == "mapped":
+            r.check("ue.mapped.build", rc == 0 and pkg is not None and "asks for chunk 2; building 3 chunks" in log
+                    and "left out 3 empty pak file(s)" in log, "3 chunks, empty paks left out", log[-400:])
+        else:
+            r.check("ue.plain.build", rc == 0 and pkg is not None and "asks for chunk" not in log
+                    and "left out" not in log, "one chunk and every file kept, as before", log[-400:])
+        if pkg is None:
+            continue
+        rc, listing = r.run_tool(["list-inner", str(pkg)])
+        names = [e["path"] for e in json.loads(listing).get("entries", [])] if rc == 0 else []
+        if label == "mapped":
+            # every generated chunk carries the package's whole language mask (library patch 11): a console
+            # installs only chunks that hold its own language
+            x = r.work / "ue_pg_x"; shutil.rmtree(x, ignore_errors=True); made.append(x)
+            mf = r.work / "ue_pg.txt"; mf.write_text("sce_sys/playgo-chunk.dat\n", encoding="utf-8")
+            r.run_tool(["extract-inner", str(pkg), str(x), "--members", str(mf)])
+            dat = (x / "sce_sys" / "playgo-chunk.dat").read_bytes() if (x / "sce_sys" / "playgo-chunk.dat").exists() else b""
+            n = struct.unpack_from("<H", dat, 0x0A)[0] if len(dat) > 0x100 else 0
+            head_mask = struct.unpack_from("<Q", dat, 0x38)[0] if n else 0
+            first = struct.unpack_from("<I", dat, 0xC0)[0] if n else 0
+            masks = [struct.unpack_from("<Q", dat, first + 32 * i + 0x10)[0] for i in range(n)]
+            r.check("ue.mapped.languages", n == 3 and masks == [head_mask] * 3,
+                    "every chunk has every language", f"header {head_mask:#x} chunks {[hex(m) for m in masks]}")
+        v = _pr.verdict(_pr.examine(pkg))
+        pg = next((x for x in v["rows"] if x["check"] == "playgo.chunks"), {})
+        r.check(f"ue.{label}.package", "game/content/paks/pakchunk1-ps5.ucas" in names
+                and (not any("pakchunk2" in n for n in names)) == (label == "mapped")
+                and pg.get("level") == "pass" and v["state"] == "ok",
+                "the package passes Verify PKGs", f"{pg} {v['state']}")
+    # a mapped game built the old way, one chunk: Verify PKGs offers the rebuild that regenerates PlayGo
+    old = r.work / "ue_old"; fixed = r.work / "ue_rebuilt"
+    for d in (old, fixed):
+        shutil.rmtree(d, ignore_errors=True); d.mkdir(); made.append(d)
+    rc, log = r.run_tool(["build", str(made[0]), str(old), *ids, "--playgo-chunks", "1"])
+    oldpkg = next(old.glob("*.pkg"), None)
+    if r.check("ue.old-package", rc == 0 and oldpkg is not None, "built with one chunk", log[-300:]):
+        v = _pr.verdict(_pr.examine(oldpkg))
+        pg = next((x for x in v["rows"] if x["check"] == "playgo.chunks"), {})
+        r.check("ue.old-flagged", v["state"] == "rebuild" and pg.get("fix") == _pr.FIX_PLAYGO,
+                "one chunk for a mapping that asks for three: rebuild", f"{v['state']} {pg}")
+        rc, log = r.run_cli([str(oldpkg), str(fixed), "--to", "pkg", "--rebuild", "--copy-mode", "keep",
+                             "--fpkg-regen-playgo", "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin"])
+        new = next(fixed.rglob("*.pkg"), None)
+        v2 = _pr.verdict(_pr.examine(new)) if new else {"state": "missing", "rows": []}
+        r.check("ue.rebuild-fixes-it", rc == 0 and v2["state"] == "ok"
+                and any(x["check"] == "playgo.chunks" and x["level"] == "pass" for x in v2["rows"]),
+                "the rebuilt package passes", f"rc={rc} {v2['state']} {log[-300:]}")
+    for d in made:
         shutil.rmtree(d, ignore_errors=True)
 
 

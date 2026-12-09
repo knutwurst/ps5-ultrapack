@@ -27,6 +27,8 @@ _FW = re.compile(r"^(?:0x)?([0-9a-fA-F]{2})([0-9a-fA-F]{2})[0-9a-fA-F]{12}$")
 # the checks a library scan can run one by one, roughly fastest first; None everywhere means all of them
 CHECKS = ("firmware", "param", "keystone", "leftovers", "playgo", "ampr", "trophies", "complete", "structure",
           "ps4", "thorough")
+# LibProsperoPkg builds at most this many PlayGo chunks
+MAX_BUILD_CHUNKS = 255
 # Unreal Engine pak files: pakchunkN goes with PlayGo chunk N
 _PAKCHUNK = re.compile(r"(?:^|/)pakchunk(\d+)[^/]*\.(?:pak|utoc|ucas)$", re.IGNORECASE)
 
@@ -390,6 +392,27 @@ def is_lih(path) -> bool:
         return False
 
 
+def playgo_info(pkg, entries, td: Path) -> dict:
+    """what the PlayGo check needs; the pak index and chunk file are read only for an Unreal game"""
+    paks = pak_chunk_need(entries)
+    if not paks:
+        return {"chunks": None, "need": None, "empty": []}
+    try:
+        ue = fpkg.ue_chunks(Path(pkg))
+    except Exception as e:
+        ue = {"chunks": 0, "why": str(e), "mappings": []}
+    need = int(ue.get("chunks") or 0)
+    pg = _pkg_member(pkg, "sce_sys/playgo-chunk.dat", entries, td) if need > 1 or paks["empty"] else None
+    return {"chunks": playgo_chunk_count(pg), "need": need, "why": ue.get("why", ""),
+            "mappings": (ue.get("mappings") or [])[:5], "empty": paks["empty"],
+            "generated": playgo_generated(pg)}
+
+
+def playgo_generated(data: bytes | None) -> bool:
+    """a set a builder made up (LibProsperoPkg and the GP5 kits label chunks "Chunk #N"), not the game's own"""
+    return bool(data) and b"Chunk #0" in data
+
+
 def _bytes_or_none(n) -> str:
     return "none" if n is None else f"{int(n):,} B"
 
@@ -490,10 +513,7 @@ def examine(pkg, scratch=None, neighbours: bool = False, full: bool = False, on_
         if entries is not None and want("leftovers"):
             out["leftovers"] = dump_leftovers(entries)
         if entries is not None and want("playgo"):
-            # the chunk file is read only for a game with pak files that depend on chunks
-            need = pak_chunk_need(entries)
-            pg = _pkg_member(pkg, "sce_sys/playgo-chunk.dat", entries, Path(td)) if need else None
-            out["playgo"] = {"chunks": playgo_chunk_count(pg), "need": need}
+            out["playgo"] = playgo_info(pkg, entries, Path(td))
         out["ucp"] = []
         for path in sorted(p for p in lower if p.endswith(".ucp") and p.startswith(UCP_DIRS) and want("trophies")):
             data = _pkg_member(pkg, path, entries, Path(td))
@@ -715,25 +735,30 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
             own("ucp." + name, group, "pass", None, "{name}: checksum matches", name=name)
     pg = info.get("playgo")
     if pg is not None:
-        have, need_pak = pg.get("chunks"), pg.get("need")
-        if not need_pak:
+        have, need, empty = pg.get("chunks"), int(pg.get("need") or 0), pg.get("empty") or []
+        need = min(need, MAX_BUILD_CHUNKS)          # more than the builder can make is never asked of a rebuild
+        made_up = pg.get("generated", True)
+        if have is not None and not made_up and (need > have or empty):
+            # the game's own set from the dump: what the console expects, a rebuild keeps it as it is
+            own("playgo.chunks", "PlayGo", "pass", None,
+                "the game's own PlayGo set ({have} chunk(s)) is in the package and stays as it is", have=have)
+        elif need <= 1 and not (empty and (have or 1) > 1):
             own("playgo.chunks", "PlayGo", "pass", None, "no pak files that depend on PlayGo chunks")
         elif have is None:
             own("playgo.chunks", "PlayGo", "warn", None, "no readable playgo-chunk.dat in the package")
-        elif need_pak and need_pak["chunk"] >= have:
-            # console-verified: with too few chunks the engine never mounts that pak
+        elif need > have:
+            # console-verified: with too few chunks the engine never mounts what the mapping puts in the others
             own("playgo.chunks", "PlayGo", "fail", FIX_PLAYGO,
-                "{path} goes with PlayGo chunk {chunk}, the package has {have} chunk(s): the game never loads it "
-                "(raw text keys, missing graphics)", path=need_pak["path"], chunk=need_pak["chunk"], have=have)
-        elif need_pak and need_pak.get("empty") and have > 1:
+                "the game's config ties files to PlayGo chunk {chunk}, the package has {have} chunk(s): the game "
+                "never loads them (raw text keys, missing graphics)", chunk=need - 1, have=have)
+        elif empty and have > 1:
             # console-verified: every chunk counts as installed, the engine mounts the empty pak and crashes
             own("playgo.chunks", "PlayGo", "fail", FIX_PLAYGO,
                 "{n} empty pak file(s), e.g. {first}, with {have} PlayGo chunks: the game loads them and crashes "
-                "at start", n=len(need_pak["empty"]), first=need_pak["empty"][0], have=have)
+                "at start", n=len(empty), first=empty[0], have=have)
         else:
             own("playgo.chunks", "PlayGo", "pass", None,
-                "{have} PlayGo chunk(s), enough for the game's pak files (up to chunk {chunk})", have=have,
-                chunk=need_pak["chunk"])
+                "{have} PlayGo chunk(s), as many as the game's config asks for ({need})", have=have, need=need)
     ampr = info.get("ampr") or {}
     if ampr.get("emu") and not ampr.get("index"):
         own("ampr.index", "AMPR", "fail", FIX_REBUILD,

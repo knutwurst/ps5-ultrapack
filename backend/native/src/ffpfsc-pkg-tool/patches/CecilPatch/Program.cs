@@ -119,6 +119,12 @@ using (var asm = AssemblyDefinition.ReadAssembly(dll, new ReaderParameters { Rea
     if (p10 < 0) return 3;
     applied++;
 
+    // patch 11: generated PlayGo chunks keep every language; the library split the languages round robin over
+    // chunks 1..N-1, and a console skips a chunk without its own language (Sony's reference gives each chunk all)
+    int p11 = PatchLanguageChunkMasks(asm.MainModule);
+    if (p11 < 0) return 3;
+    applied++;
+
     asm.Write();
 }
 Console.WriteLine($"OK: {applied} patch(es) applied to {dll}  (backup: {orig})");
@@ -608,4 +614,27 @@ static VariableDefinition LocalOf(MethodBody body, Instruction st)
     if (st.OpCode == OpCodes.Stloc_3) return body.Variables[3];
     if (st.OpCode == OpCodes.Stloc_S || st.OpCode == OpCodes.Stloc) return st.Operand as VariableDefinition;
     return null;
+}
+
+static int PatchLanguageChunkMasks(ModuleDefinition module)
+{
+    var pg = module.GetType("LibProsperoPkg.PlayGo.ProsperoPlayGo");
+    var m = pg?.Methods.FirstOrDefault(x => x.Name == "BuildLanguageChunkLayout" && x.HasBody);
+    if (m == null) { Console.Error.WriteLine("[11] FAILED: ProsperoPlayGo.BuildLanguageChunkLayout not found (upstream changed?)"); return -1; }
+    var il = m.Body.Instructions;
+    // the loop that clears chunks 1..num before the round robin: array2[num2 + 1] = 0uL
+    var clears = Enumerable.Range(2, Math.Max(0, il.Count - 2))
+        .Where(i => il[i].OpCode == OpCodes.Stelem_I8 && il[i - 1].OpCode == OpCodes.Conv_I8 && il[i - 2].OpCode == OpCodes.Ldc_I4_0)
+        .ToList();
+    if (clears.Count == 0 && Enumerable.Range(2, Math.Max(0, il.Count - 2)).Any(i =>
+            il[i].OpCode == OpCodes.Nop && il[i - 1].OpCode == OpCodes.Pop && il[i - 2].OpCode == OpCodes.Pop))
+    { Console.WriteLine("[11] language masks of generated chunks already kept"); return 1; }
+    if (clears.Count != 1) { Console.Error.WriteLine($"[11] FAILED: expected one cleared language mask in BuildLanguageChunkLayout, found {clears.Count}"); return -1; }
+    int at = clears[0];
+    // array, index stay on the stack: drop both instead of storing 0
+    il[at - 2].OpCode = OpCodes.Pop; il[at - 2].Operand = null;
+    il[at - 1].OpCode = OpCodes.Pop; il[at - 1].Operand = null;
+    il[at].OpCode = OpCodes.Nop; il[at].Operand = null;
+    Console.WriteLine("[11] generated PlayGo chunks keep every language of the package");
+    return 0;
 }

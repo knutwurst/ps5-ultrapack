@@ -344,19 +344,25 @@ class PlayGoChunks(unittest.TestCase):
     def test_findings(self):
         def row(pg):
             return next(x for x in r.findings({"playgo": pg}) if x["check"] == "playgo.chunks")
-        need = {"chunk": 1, "path": "a/pakchunk1-ps5.pak", "empty": []}
-        # too few chunks: that pak never loads; a rebuild regenerates PlayGo
-        self.assertEqual((row({"chunks": 1, "need": need})["level"], row({"chunks": 1, "need": need})["fix"]),
+        # the game's config asks for 3 chunks, the package has 1: those files never load; rebuild with PlayGo
+        self.assertEqual((row({"chunks": 1, "need": 3})["level"], row({"chunks": 1, "need": 3})["fix"]),
                          ("fail", r.FIX_PLAYGO))
-        self.assertEqual(row({"chunks": 3, "need": need})["level"], "pass")
-        self.assertEqual(row({"chunks": 1, "need": None})["level"], "pass")
-        self.assertEqual(row({"chunks": None, "need": None})["level"], "pass")      # nothing depends on chunks
-        self.assertEqual(row({"chunks": None, "need": need})["level"], "warn")
+        self.assertEqual(row({"chunks": 3, "need": 3})["level"], "pass")
+        # pak files without a chunk mapping: nothing depends on chunks, as before
+        self.assertEqual(row({"chunks": None, "need": 0})["level"], "pass")
+        self.assertEqual(row({"chunks": None, "need": None})["level"], "pass")
+        self.assertEqual(row({"chunks": None, "need": 3})["level"], "warn")
         # enough chunks but an empty pak: the game crashes loading it
-        empty = dict(need, chunk=2, empty=["a/pakchunk2-ps5.pak"])
-        self.assertEqual(row({"chunks": 100, "need": empty})["level"], "fail")
-        self.assertEqual(row({"chunks": 1, "need": dict(need, chunk=0, empty=["a/pakchunk0-ps5.pak"])})["level"], "pass")
-        v = r.verdict({"ident": {"content_type": 32}, "playgo": {"chunks": 1, "need": need}})
+        self.assertEqual(row({"chunks": 100, "need": 0, "empty": ["a/pakchunk2-ps5.pak"]})["level"], "fail")
+        self.assertEqual(row({"chunks": 1, "need": 0, "empty": ["a/pakchunk2-ps5.pak"]})["level"], "pass")
+        # a mapping beyond what the builder can make: 255 chunks count as enough
+        self.assertEqual(row({"chunks": 255, "need": 531})["level"], "pass")
+        self.assertEqual(row({"chunks": 100, "need": 531})["level"], "fail")
+        # a game's own set from the dump is never flagged, whatever the config names
+        self.assertEqual(row({"chunks": 100, "need": 531, "generated": False})["level"], "pass")
+        self.assertTrue(r.playgo_generated(b"plgx" + bytes(60) + b"Chunk #0\0Chunk #1"))
+        self.assertFalse(r.playgo_generated(b"plgx" + bytes(60) + b"main\0lang_en"))
+        v = r.verdict({"ident": {"content_type": 32}, "playgo": {"chunks": 1, "need": 3}})
         self.assertEqual(v["state"], "rebuild")
         self.assertFalse([x for x in r.findings({}) if x["check"] == "playgo.chunks"])
 

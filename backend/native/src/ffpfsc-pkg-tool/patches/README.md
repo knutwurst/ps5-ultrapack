@@ -191,3 +191,18 @@ gets the stored bytes (the method's first `byte[]` local) as a second argument a
 to the new method. Every other span decodes through the Kraken decoder, which handles
 single-symbol arrays. `constant blocks read back` in `test_fpkg_pipelines.py` covers extract and
 rebuild; `ffpfsc-pkg-tool constant-spans <pkg>` counts such spans per byte value in a package.
+
+## Patch 11 — every generated PlayGo chunk keeps all languages
+
+With more than one generated chunk, `ProsperoPlayGo.BuildLanguageChunkLayout` cleared the
+language masks of chunks 1..N-1 and then spread the package's languages over them round robin:
+in a three-chunk build chunk 1 got the even language ids, chunk 2 the odd ones. A console installs
+only the chunks whose mask holds its own language, so on a console set to a language of the other
+group a chunk counted as missing. An Unreal game that maps a pak file to that chunk then never
+mounts it. Sony's tools give every chunk the package's mask.
+
+The patcher finds the one `array[i + 1] = 0uL` store (`ldc.i4.0`, `conv.i8`, `stelem.i8`) in the
+method and turns it into `pop`, `pop`, `nop`, so the masks stay as they were initialised: the whole
+package mask for every chunk. The round robin `|=` that follows then changes nothing. The extents
+the method gives the extra chunks are unchanged. `unreal paks get PlayGo chunks` in
+`test_fpkg_pipelines.py` reads the masks of a built three-chunk package.

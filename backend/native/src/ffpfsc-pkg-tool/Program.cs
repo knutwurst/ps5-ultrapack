@@ -54,6 +54,7 @@ internal static partial class Program
                 "ampr-index" => CmdAmprIndex(args),
                 "completeness" => CmdCompleteness(args),
                 "path-hash" => CmdPathHash(args),
+                "ue-chunks" => CmdUeChunks(args),
                 "ps4-list" => CmdPs4List(args),
                 "ps4-extract" => CmdPs4Extract(args),
                 "ps4-keystone" => CmdPs4Keystone(args),
@@ -79,6 +80,7 @@ internal static partial class Program
         Console.WriteLine("  inspect       <pkg>                              [--json]");
         Console.WriteLine("  list-inner    <pkg> [--passcode P]");
         Console.WriteLine("  path-hash     <path>...   (the hash playgo-hash-table.dat holds for a path)");
+        Console.WriteLine("  ue-chunks     <pkg|dir>   (PlayGo chunks an Unreal game's CustomChunkMapping asks for, as JSON)");
         Console.WriteLine("  verify-blocks <pkg> [--passcode P]   (every image block against its checksum; reads the whole package)");
         Console.WriteLine("  constant-spans <pkg> [--passcode P]  (Kraken spans stored as one repeated byte, counted by value)");
         Console.WriteLine("  encoder-check <pkg> [--samples N]     (were the Kraken blocks made by the built-in encoder? re-encodes a sample)");
@@ -1697,18 +1699,33 @@ internal static partial class Program
             catch (Exception ex) { Console.Error.WriteLine($"[warn] could not read source playgo-chunk.dat ({ex.GetType().Name}); using PlayGoChunkCount={opts.PlayGoChunkCount}"); }
         }
 
-        // Unreal games tie pakchunkN to PlayGo chunk N: with fewer chunks the engine never mounts those paks
-        // (console-verified: the text pak stayed unloaded with one chunk and loaded with three)
+        // an Unreal game can tie its paks to PlayGo chunks (CustomChunkMapping); with fewer chunks the
+        // engine never mounts those paks (console-verified). Only an explicit mapping raises the count
         bool pakChunksRaised = false;
-        if (!playGoChunksExplicit)
+        // the game's own set from the dump is what the console expects: never replaced for the mapping
+        bool sourceSetIsOwn = false;
+        try
         {
-            int pakChunks = PakChunkCount(effectiveSource);
-            if (pakChunks > opts.PlayGoChunkCount)
+            var pgSrc = Path.Combine(srcSceSys, "playgo-chunk.dat");
+            sourceSetIsOwn = detectedPlayGoChunks > 0 && !regenPlayGo && File.Exists(pgSrc)
+                             && !LooksGeneratedPlayGo(File.ReadAllBytes(pgSrc));
+        }
+        catch (IOException) { }
+        if (sourceSetIsOwn)
+            Console.Error.WriteLine($"  [playgo] the source brings the game's own PlayGo set ({detectedPlayGoChunks} chunk(s)); kept, the config's chunk mapping is not applied");
+        if (!playGoChunksExplicit && !sourceSetIsOwn)
+        {
+            var map = UeChunkMap.FromFolder(effectiveSource);
+            if (map.Chunks > opts.PlayGoChunkCount)
             {
-                Console.Error.WriteLine($"  [playgo] the game's pak files go up to PlayGo chunk {pakChunks - 1}; building {pakChunks} chunks (was {opts.PlayGoChunkCount})");
-                opts.PlayGoChunkCount = pakChunks;
+                int want = Math.Min(map.Chunks, 255);
+                Console.Error.WriteLine($"  [playgo] the game's CustomChunkMapping asks for chunk {map.Chunks - 1}; building {want} chunks (was {opts.PlayGoChunkCount})"
+                    + (want < map.Chunks ? "; capped at the library's 255" : ""));
+                opts.PlayGoChunkCount = want;
                 pakChunksRaised = true;
             }
+            else if (map.Mappings.Count == 0 && map.Why != "no pak files")
+                Console.Error.WriteLine($"  [playgo] Unreal pak files without a readable chunk mapping ({map.Why}); chunk count unchanged");
         }
 
         // standard-DRM retail dumps need drm_type 16, real license entries and retail SELFs,
@@ -2064,7 +2081,7 @@ internal static partial class Program
                     }
                     // generated chunks say every pak is there; an empty one then gets mounted and the game
                     // crashes at start (console-verified). An original set that matches is left alone
-                    if (!keptPlayGo)
+                    if (!keptPlayGo && opts.PlayGoChunkCount > 1)
                     {
                         var empty = Directory.EnumerateFiles(autoStage, "*", SearchOption.AllDirectories)
                             .Select(f => (full: f, rel: Path.GetRelativePath(autoStage, f).Replace('\\', '/')))
@@ -2485,23 +2502,29 @@ internal static partial class Program
     static readonly System.Text.RegularExpressions.Regex PakChunkFile = new(
         @"(?:^|/)pakchunk(\d+)[^/]*\.(?:pak|utoc|ucas)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-    // highest pakchunk number + 1 (0: no pak files), capped at LibProsperoPkg's 255 chunks
-    static int PakChunkCount(string root)
+    // ue-chunks <pkg|dir> [--passcode P]: the PlayGo chunks an Unreal game's config asks for
+    static int CmdUeChunks(string[] args)
     {
-        int best = 0;
+        if (args.Length < 2) return Bad("ue-chunks <pkg|dir> [--passcode P]");
+        string src = args[1], passcode = new string('0', 32);
+        for (int i = 2; i < args.Length; i++)
+            if (args[i] == "--passcode" && i + 1 < args.Length) passcode = args[++i];
         try
         {
-            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
-            {
-                var rel = Path.GetRelativePath(root, f).Replace('\\', '/');
-                if (FsJunk.PathHasJunk(rel)) continue;
-                var m = PakChunkFile.Match(rel);
-                if (m.Success && int.TryParse(m.Groups[1].Value, out int n) && n + 1 > best) best = n + 1;
-            }
+            var r = Directory.Exists(src) ? UeChunkMap.FromFolder(src) : UeChunkMap.FromPackage(src, passcode);
+            Console.WriteLine(JsonSerializer.Serialize(new { chunks = r.Chunks, why = r.Why, mappings = r.Mappings }));
+            return 0;
         }
-        catch (Exception ex) { Console.Error.WriteLine($"[warn] could not look for pak files ({ex.GetType().Name})"); }
-        return Math.Min(best, 255);
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[error] {ex.GetType().Name}: {ex.Message}");
+            return 1;
+        }
     }
+
+    // LibProsperoPkg and the GP5 kits label made-up chunks "Chunk #N"; a game's own set does not
+    static bool LooksGeneratedPlayGo(byte[] b)
+        => b.AsSpan().IndexOf("Chunk #0"u8) >= 0;
 
     static bool LooksLikePlayGoChunkDat(byte[] b)
         => b.Length >= 0x40 && b[0] == (byte)'p' && b[1] == (byte)'l' && b[2] == (byte)'g' && b[3] == (byte)'x'

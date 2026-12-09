@@ -208,6 +208,17 @@ def completeness(source: Path) -> dict:
     return json.loads(r.stdout)
 
 
+def ue_chunks(source: Path, *, passcode: str = "0" * 32) -> dict:
+    """the PlayGo chunks an Unreal game's CustomChunkMapping asks for: {'chunks', 'why', 'mappings'};
+    reads the pak index and the engine config only"""
+    r = subprocess.run([str(tool_path()), "ue-chunks", str(source), "--passcode", passcode], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=600, **_NO_WINDOW)
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout or "").strip().splitlines()
+        raise RuntimeError(msg[-1] if msg else f"ue-chunks failed (rc={r.returncode})")
+    return json.loads(r.stdout)
+
+
 def ps4_verify(pkg: Path, *, full: bool = False) -> dict:
     """a PS4 package's own checksums (LibOrbisPkg's validator); full=True also hashes the whole
     content image, which reads every byte of the package"""
