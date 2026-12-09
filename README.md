@@ -135,7 +135,7 @@ I've tested this on a retail PS5 on firmware 11.60 with kstuff-lite: both homebr
 - Any input can become a `.pkg`. Content ID, title ID, version and title are read from the game's `param.json`. If a folder has none, "More options" asks for them.
 - The app fixes common problems in the working copy before building, such as icons in the wrong format, stale DDS files or a PlayGo set that doesn't match the files. A broken `param.json` or an empty `eboot.bin` stops the build with a message.
 - Every build is checked afterwards (container, signatures, PlayGo, images, license, NP files, versions, eboot). If something is off, the log tells you which check failed.
-- Compression uses Kraken, level -4 to 9 (default 0). Higher levels take a lot longer for very little gain.
+- Compression uses Kraken, level 0 to 13 (default 4). Higher levels take a lot longer for very little gain.
 - It also works the other way round: a `.pkg` with "Folder" as output unpacks the whole game including `sce_sys`. Building that folder again gives the same file byte for byte.
 
 ## Backporting

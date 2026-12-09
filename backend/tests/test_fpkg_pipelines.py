@@ -1376,7 +1376,7 @@ def test_exfat_stage_builds_clean(r: Runner):
         for tag, source in [("folder", rsrc)] + ([("image", rimg)] if rimg else []):
             out = vol / f"rpkg_{tag}"; out.mkdir()
             rc, log = r.run_cli([str(source), str(out), "--to", "pkg", "--temp-dir", str(temp), "--overwrite",
-                                 "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin", "--compression-level", "0"])
+                                 "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin", "--compression-level", "4"])
             m = re.search(r"\[self-hdr\] set retail bit \(byte 0x0B: 0x10\) on (\d+) eboot\.bin/\*\.prx; left (\d+)", log)
             seen = (int(m.group(1)) + int(m.group(2))) if m else -1
             r.check(f"exfat.retail.{tag}", rc == 0 and seen == 4 and "mislabeled non-JSON" not in log,
@@ -1447,10 +1447,10 @@ def test_kraken_fast_preset(r: Runner):
     out = r.work / "fast_preset"
     if out.exists(): shutil.rmtree(out)
     out.mkdir(parents=True)
-    rc, log = r.run_cli([str(hbt), str(out), "--fpkg-build", str(hbt), "--compression-level", "-4"])
+    rc, log = r.run_cli([str(hbt), str(out), "--fpkg-build", str(hbt), "--compression-level", "0"])
     r.check("fast.rc", rc == 0, f"exit {rc}", log[-300:])
-    r.check("fast.level-reaches-tool", "Kraken level=-4" in log,
-            "tool logged 'Kraken level=-4'", "configuration line does not show level -4")
+    r.check("fast.level-reaches-tool", "level=0 (library -4)" in log and "Kraken level=-4" in log,
+            "level 0 reached the tool, the library got -4", "configuration lines do not show level 0 / library -4")
     pkg = next(out.glob("*.pkg"), None)
     if pkg:
         rc, vlog = r.run_tool(["validate", str(pkg)])
@@ -2362,7 +2362,7 @@ def main():
         ("planted junk never in an output", test_planted_junk_never_reaches_an_output),
         ("exFAT stage builds clean",        test_exfat_stage_builds_clean),
         ("identity: param.json wins",       test_identity_from_param_json),
-        ("kraken fast preset (-4)",         test_kraken_fast_preset),
+        ("kraken fast preset (0)",          test_kraken_fast_preset),
         ("validate: reject .ffpfsc",        test_validate_catches_untouched_ffpfsc),
         ("tool-path resolution",            test_tool_path_resolution),
         ("chain-4: .ffpfsc → fPKG one-click", test_chain4_image_to_fpkg_oneclick),

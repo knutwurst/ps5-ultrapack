@@ -3024,8 +3024,9 @@ def main() -> None:
     parser.add_argument("-f", "--force", "--overwrite", dest="overwrite", action="store_true", help="Overwrite existing files")
     parser.add_argument("--password",     type=str, help="Password for ZIP/RAR archives")
     # forwarded to mkpfs pack file
-    parser.add_argument("--compression-level", type=int, default=7,  metavar="0-9",
-                        help="Zlib compression level (0=store, 9=max, default: 7)")
+    parser.add_argument("--compression-level", type=int, default=None, metavar="N",
+                        help="Zlib compression level (0=store, 9=max, default: 7); for --fpkg-build the "
+                             "Kraken level 0-13 (default: 4)")
     parser.add_argument("--cpu-count",    type=int, default=0,  metavar="N",
                         help="CPU cores for compression (0=auto, default: 0)")
     parser.add_argument("--threshold-gain", type=int, default=5, metavar="PCT",
@@ -3124,7 +3125,7 @@ def main() -> None:
                              "LibProsperoPkg 1.2.0. The identity comes from the source's "
                              "sce_sys/param.json; --content-id/--title-id/--fpkg-version/"
                              "--fpkg-title only fill what it lacks. --compression-level sets "
-                             "the Kraken/zlib level, --temp-dir the staging drive.")
+                             "the Kraken level (0-13, default 4), --temp-dir the staging drive.")
     parser.add_argument("--content-id", type=str, default=None,
                         help="fPKG build: 36-char content id (e.g. UP9000-PPSA00000_00-...). "
                              "Fallback only - sce_sys/param.json wins when it has one.")
@@ -3279,6 +3280,10 @@ def main() -> None:
                              "extract, for --extract-from.")
 
     args = parser.parse_args()
+    # one option, two scales: .pkg Kraken 0..13 (the pkg tool takes 4 off for the library), zlib 0..9
+    args.pkg_level = 4 if args.compression_level is None else max(0, min(13, args.compression_level))
+    if args.compression_level is None:
+        args.compression_level = 7
 
     # browse mode: a .pkg answers in the same JSON and bar format, so the GUI has one path
     if args.param_report:
@@ -3811,7 +3816,7 @@ def main() -> None:
                      f"HDR flag {args.fpkg_hdr_flag}, "
                      f"PlayGo {'regenerate' if args.fpkg_regen_playgo else 'auto'}, "
                      f"fake-sign {'off' if args.fpkg_no_fake_sign else 'on'}")
-            print(f"[INFO] fPKG build ({args.fpkg_inner}, {args.fpkg_kraken_backend}, level {args.compression_level}; {_opts}): "
+            print(f"[INFO] fPKG build ({args.fpkg_inner}, {args.fpkg_kraken_backend}, level {args.pkg_level}; {_opts}): "
                   f"{build_src} -> {out_dir}   [temp: {fpkg_temp}]", flush=True)
             try:
                 import zstd_packs as _zp
@@ -3867,7 +3872,7 @@ def main() -> None:
                                  stage_in_place=_in_place,
                                  consume_source=_in_place,
                                  parallelism=max(0, int(args.cpu_count or 0)),
-                                 level=int(args.compression_level),
+                                 level=int(args.pkg_level),
                                  retail_normalize=not args.fpkg_no_retail_normalize,
                                  hdr_flag=args.fpkg_hdr_flag,
                                  regen_playgo=bool(args.fpkg_regen_playgo),

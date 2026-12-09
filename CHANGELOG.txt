@@ -15,6 +15,15 @@ BACKPORT
     is hidden while Settings is open, so a click looked like nothing
     happened. A second click while one runs is turned away.
 
+.PKG COMPRESSION
+
+  - The .pkg Kraken level now runs from 0 to 13 instead of -4 to 9; the
+    default is 4. Saved settings, the Rescan template and queued jobs are
+    moved over once on the first start, so every job keeps the speed and
+    size it had: the old 0 is now 4, the old 7 is now 11.
+  - A .pkg level picked in Add job is kept after a restart. Before, the
+    next start put it back to the default.
+
 AUTO-ORGANIZE
 
   - A .pkg that a chain job copies (an archive holding a finished .pkg,

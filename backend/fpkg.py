@@ -270,7 +270,7 @@ def build(src_dir: Path, out_dir: Path,
           publishing_tools_dll: Optional[str] = None,
           deterministic: bool = False,
           temp_dir: Optional[str] = None,
-          level: Optional[int] = None,
+          level: Optional[int] = None,          # Kraken 0..13 (default 4), the tool takes 4 off for the library
           retail_normalize: bool = True,
           hdr_flag: str = "auto",  # auto, on or off; a bool works too
           regen_playgo: bool = False,
@@ -306,7 +306,7 @@ def build(src_dir: Path, out_dir: Path,
     if expect_files is not None:       # an image read in place: the tool checks its file list against ours
         argv += ["--expect-files", str(int(expect_files))]
     if level is not None:
-        argv += ["--level", str(int(level))]
+        argv += ["--level", str(max(0, min(13, int(level))))]
     if not retail_normalize:
         argv += ["--no-retail-normalize"]
     if isinstance(hdr_flag, bool):

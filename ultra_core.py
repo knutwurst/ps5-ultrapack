@@ -3021,6 +3021,55 @@ def is_first_run() -> bool:
     return not SETTINGS_FILE.exists()
 
 
+# .pkg Kraken level as the app shows it; the pkg tool takes 4 off for the library (Oodle -4..9)
+PKG_LEVEL_MIN, PKG_LEVEL_MAX, PKG_LEVEL_DEFAULT = 0, 13, 4
+PKG_LEVEL_SCALE_FLAG = "pkg_level_0_13"   # settings key: stored .pkg levels are on the 0..13 scale
+
+
+def clamp_pkg_level(value, default: int = PKG_LEVEL_DEFAULT) -> int:
+    try:
+        return max(PKG_LEVEL_MIN, min(PKG_LEVEL_MAX, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def migrate_pkg_levels(settings: dict) -> dict:
+    """the settings keys to save once so stored -4..9 levels read as 0..13; {} when already done"""
+    if not isinstance(settings, dict) or settings.get(PKG_LEVEL_SCALE_FLAG):
+        return {}
+    upd: dict = {PKG_LEVEL_SCALE_FLAG: True}
+
+    def moved(v):
+        try:
+            return clamp_pkg_level(int(v) + 4)
+        except (TypeError, ValueError):
+            return PKG_LEVEL_DEFAULT
+    fd = settings.get("fpkg_defaults")
+    if isinstance(fd, dict) and fd:
+        fd = dict(fd)
+        # without v212 the app reset the level to the old 0 at start; that reset happens here now
+        fd["level"] = moved(fd.get("level", 0) if fd.get("v212") and fd.get("level") is not None else 0)
+        fd["v212"] = True
+        upd["fpkg_defaults"] = fd
+    tpl = settings.get("rescan_template")
+    if isinstance(tpl, dict) and isinstance(tpl.get("pkg_params"), dict) \
+            and tpl["pkg_params"].get("level") is not None:
+        tpl = dict(tpl)
+        tpl["pkg_params"] = dict(tpl["pkg_params"], level=moved(tpl["pkg_params"]["level"]))
+        upd["rescan_template"] = tpl
+    queue = settings.get("queue")
+    if isinstance(queue, list):
+        new, changed = [], False
+        for d in queue:
+            if isinstance(d, dict) and d.get("fpkg_level") is not None:
+                d = dict(d, fpkg_level=moved(d["fpkg_level"]))
+                changed = True
+            new.append(d)
+        if changed:
+            upd["queue"] = new
+    return upd
+
+
 def get_last_log_lines(n: int = 50) -> str:
     try:
         if RAW_LOG_FILE.exists():
@@ -4965,7 +5014,7 @@ class GameItem:
                         inner_mode: str = "none",
                         kraken_backend: str = "builtin",
                         pubtools_dll: str = "",
-                        level: int = 7) -> "GameItem":
+                        level: int = PKG_LEVEL_DEFAULT) -> "GameItem":
         """builds a .pkg from an /app0 folder or a packed image (the backend unwraps it)"""
         obj              = cls.__new__(cls)
         obj.path         = source
@@ -5160,6 +5209,12 @@ __all__ = [
     "load_settings",
     "settings_readable",
     "save_settings",
+    "PKG_LEVEL_MIN",
+    "PKG_LEVEL_MAX",
+    "PKG_LEVEL_DEFAULT",
+    "PKG_LEVEL_SCALE_FLAG",
+    "clamp_pkg_level",
+    "migrate_pkg_levels",
     "CHAIN_TARGETS",
     "CHAIN_TARGET_LABEL",
     "ORGANIZE_TARGET",

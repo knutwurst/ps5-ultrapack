@@ -2370,13 +2370,13 @@ class SettingsView:
 
         def _pkg_cb(*_):
             try:
-                v = max(-4, min(9, int(_pkg_level.get())))
+                v = clamp_pkg_level(int(_pkg_level.get()))
             except (TypeError, ValueError):
                 return
             self.app.fpkg_defaults["level"] = v
             save_settings({"fpkg_defaults": self.app.fpkg_defaults})
         _pkg_level.trace_add("write", _pkg_cb)
-        slider_row(1, ".pkg Kraken level", -4, 9, _pkg_level,
+        slider_row(1, ".pkg Kraken level", PKG_LEVEL_MIN, PKG_LEVEL_MAX, _pkg_level,
                    lambda v: tr("level {n}", n=v) + "  ·  " + tr(self.app._pkg_level_text(v)))
         slider_row(2, "CPU cores", 0, 16, self.app.cpu_count_var,
                    lambda v: tr("auto: by game size and output drive") if v == 0 else str(v))
@@ -2437,7 +2437,7 @@ class SettingsView:
         a.compression_level_var.set(7)
         a.cpu_count_var.set(0)
         if getattr(self, "_pkg_level_var", None) is not None:
-            self._pkg_level_var.set(0)
+            self._pkg_level_var.set(PKG_LEVEL_DEFAULT)
         save_settings({"auto_actions": dict(DEFAULT_AUTO_ACTIONS)})
         self._rebuild("compression")
 
@@ -4489,8 +4489,8 @@ class JobDialog(EmbeddedDialog):
                     "param.json lacks.",
         "codec":  "The codec layer of the image inside the package. kraken is the verified default; zlib and none "
                   "are for experiments.",
-        "compression": "How hard this job compresses. .ffpfsc: zlib 1 to 9, 7 is the default. .pkg: Kraken -4 to 9, 0 is"
-                       " the default; -4 to -1 are fastest and about 2 % larger, 7 to 9 take 4 to 10 times as long for "
+        "compression": "How hard this job compresses. .ffpfsc: zlib 1 to 9, 7 is the default. .pkg: Kraken 0 to 13, 4 is"
+                       " the default; 0 to 3 are fastest and about 2 % larger, 11 to 13 take 4 to 10 times as long for "
                        "the last 0.3 %. A new job starts from Settings › Compression.",
     }
     _CID_RE = re.compile(r"^[A-Z]{2}[0-9]{4}-[A-Z]{4}[0-9]{5}_00-[A-Z0-9]{16}$")
@@ -4613,11 +4613,7 @@ class JobDialog(EmbeddedDialog):
         self.regen_var = tk.BooleanVar(value=bool(fp.get("regen_playgo", False)))
         # a .pkg source to .pkg: build it again instead of copying it, with today's fixes and checks
         self.rebuild_var = tk.BooleanVar(value=bool(getattr(item, "chain_rebuild", False)) if item else False)
-        try:
-            _lvl = int(fp.get("level", 7))
-        except Exception:
-            _lvl = 7
-        self.pkg_level_var = tk.IntVar(value=max(-4, min(9, int(_lvl))))
+        self.pkg_level_var = tk.IntVar(value=clamp_pkg_level(fp.get("level")))
         self._pkg_level_text = app._pkg_level_text
         _ff0 = getattr(item, "compression_level", None) if item else None
         try:
@@ -4910,7 +4906,8 @@ class JobDialog(EmbeddedDialog):
         self.level_var.trace_add("write", lambda *_: self._level_lbl.winfo_exists()
                                  and self._level_lbl.configure(text=tr("level {n}", n=self.level_var.get())))
         self._comp_pkg = ctk.CTkFrame(cr, fg_color=PANEL)
-        ctk.CTkSlider(self._comp_pkg, from_=-4, to=9, number_of_steps=13, variable=self.pkg_level_var, width=180,
+        ctk.CTkSlider(self._comp_pkg, from_=PKG_LEVEL_MIN, to=PKG_LEVEL_MAX, number_of_steps=PKG_LEVEL_MAX - PKG_LEVEL_MIN,
+                      variable=self.pkg_level_var, width=180,
                       height=16, fg_color=BORDER2, progress_color=ACCENT, button_color=ACCENT,
                       button_hover_color=ACCENT_HOVER).pack(side="left")
         self._pkg_level_lbl = ctk.CTkLabel(self._comp_pkg, text=tr("level {n}", n=self.pkg_level_var.get()), text_color=WHITE,
@@ -6611,7 +6608,7 @@ class JobDialog(EmbeddedDialog):
         if chain_summary(stand).startswith("Nothing to do"):
             messagebox.showerror("Nothing to do", "A folder to a folder with no changes is nothing to do.", parent=self); return
 
-        level = max(-4, min(9, int(self.pkg_level_var.get())))
+        level = clamp_pkg_level(self.pkg_level_var.get())
         ff_level = max(1, min(9, int(self.level_var.get())))
         ident = {"content_id": "", "title_id": "", "title": "", "version": "01.000.000",
                  "inner": "kraken", "backend": "builtin", "dll": ""}
@@ -6659,7 +6656,7 @@ class JobDialog(EmbeddedDialog):
         if to == "pkg":
             self.app.fpkg_defaults = {k: pkg_params[k] for k in ("inner", "backend", "level", "retail_normalize",
                                                                 "hdr_flag", "regen_playgo", "fake_sign")}
-            self.app.fpkg_defaults["v1112"] = True
+            self.app.fpkg_defaults.update(v1112=True, v212=True)   # without v212 the next start reset the level
             try:
                 save_settings({"fpkg_defaults": self.app.fpkg_defaults})
             except Exception:
@@ -9230,6 +9227,9 @@ class App:
         else:
             self._settings_locked = True
             block_settings_saves()
+        _moved = migrate_pkg_levels(settings) if not self._settings_locked else {}
+        if _moved and save_settings(_moved):
+            settings.update(_moved)
         self._theme = settings.get("appearance_mode", "dark")
         ctk.set_appearance_mode(self._theme)
         ctk.set_default_color_theme("blue")
@@ -10180,7 +10180,7 @@ class App:
                     _pl = int(getattr(item, "fpkg_level", None) if getattr(item, "fpkg_level", None) is not None
                               else self._pkg_level_default())
                 except (TypeError, ValueError):
-                    _pl = 0
+                    _pl = PKG_LEVEL_DEFAULT
                 parts[-1] = tr(".pkg, level {n}", n=_pl)
         return parts
 
@@ -10549,13 +10549,10 @@ class App:
         self.output_format_var.trace_add("write", _sync_format)
         # identity is never remembered, it comes from param.json per game at build time
         _fd = settings.get("fpkg_defaults") or {}
-        try:
-            _fl = int(_fd.get("level", 0) if _fd.get("level") is not None else 0)
-        except Exception:
-            _fl = 0
+        _fl = clamp_pkg_level(_fd.get("level"))
         if not _fd.get("v212"):
-            # level 0 to 5 is 0.3 % larger than 7 but 4.5x faster; old presets move to 0 once
-            _fl = 0
+            # level 4 to 9 is 0.3 % larger than 11 but 4.5x faster; old presets move to 4 once
+            _fl = PKG_LEVEL_DEFAULT
         _inner = _fd.get("inner") if _fd.get("inner") in ("none", "zlib", "kraken") else "kraken"
         if _inner == "none" and not _fd.get("v1112"):
             # 'none' was never tried on a console; move that old default to kraken once
@@ -10563,7 +10560,7 @@ class App:
         self.fpkg_defaults: dict = {
             "inner":   _inner,
             "backend": _fd.get("backend") if _fd.get("backend") in ("builtin", "publishingtools") else "builtin",
-            "level":   max(-4, min(9, _fl)),  # Kraken -4..9
+            "level":   _fl,  # Kraken 0..13, the pkg tool hands the library level - 4
             "retail_normalize": bool(_fd.get("retail_normalize", True)),
             "hdr_flag":         _hdr_mode(_fd.get("hdr_flag", "auto")),  # an old bool becomes auto/off
             "regen_playgo":     bool(_fd.get("regen_playgo", False)),
@@ -10658,24 +10655,21 @@ class App:
         JobDialog(self, init_src=init_src, init_sources=init_sources)
 
     def _pkg_level_default(self) -> int:
-        try:
-            return max(-4, min(9, int(self.fpkg_defaults.get("level", 0))))
-        except (TypeError, ValueError):
-            return 0
+        return clamp_pkg_level(self.fpkg_defaults.get("level"))
 
     @staticmethod
     def _pkg_level_text(level: int) -> str:
         """Numbers measured on a retail sample."""
         level = int(level)
-        if level < 0:
+        if level < 4:
             return "fastest; about 2 % larger"
-        if level <= 5:
-            return "nearly as fast; 0.3 % larger than 7"
-        if level == 7:
+        if level <= 9:
+            return "nearly as fast; 0.3 % larger than 11"
+        if level == 11:
             return "smallest; 4 to 5 times slower"
-        if level == 6:
-            return "between 5 and 7"
-        return "no smaller than 7, slower still"
+        if level == 10:
+            return "between 9 and 11"
+        return "no smaller than 11, slower still"
 
     def _ffpfsc_level(self, item) -> int:
         for value in (getattr(item, "compression_level", None), self.compression_level_var.get()):
@@ -12476,10 +12470,8 @@ class App:
 
     def _fpkg_params_of(self, item) -> dict:
         lvl = getattr(item, "fpkg_level", None)
-        try:
-            lvl = int(lvl) if lvl is not None else int(self.compression_level_var.get())
-        except Exception:
-            lvl = int(self.compression_level_var.get())
+        # never the .ffpfsc zlib level: that one is on another scale
+        lvl = self._pkg_level_default() if lvl is None else clamp_pkg_level(lvl, self._pkg_level_default())
         return {
             "content_id": getattr(item, "fpkg_content_id", "") or "",
             "title_id":   getattr(item, "fpkg_title_id", "") or "",
@@ -12487,7 +12479,7 @@ class App:
             "version":    getattr(item, "fpkg_version", "01.000.000") or "01.000.000",
             "inner":      getattr(item, "fpkg_inner_mode", "kraken") or "kraken",
             "backend":    getattr(item, "fpkg_kraken_backend", "builtin") or "builtin",
-            "level":      max(-4, min(9, lvl)),     # -4..-1 = Kraken fast preset, 0..9 = normal
+            "level":      lvl,     # 0..3 = Kraken fast preset, 4 = default, 11 = smallest
             "dll":        getattr(item, "fpkg_pubtools_dll", "") or "",
             "retail_normalize": bool(getattr(item, "fpkg_retail_normalize", True)),
             "hdr_flag":         _hdr_mode(getattr(item, "fpkg_hdr_flag", "auto")),
@@ -12575,10 +12567,7 @@ class App:
         item.fpkg_inner_mode     = params.get("inner") if params.get("inner") in ("none", "zlib", "kraken") else "kraken"
         item.fpkg_kraken_backend = params.get("backend") if params.get("backend") in ("builtin", "publishingtools") else "builtin"
         _lvl = params.get("level")
-        try:
-            item.fpkg_level = max(-4, min(9, int(_lvl) if _lvl is not None else 7))
-        except Exception:
-            item.fpkg_level = 7
+        item.fpkg_level = self._pkg_level_default() if _lvl is None else clamp_pkg_level(_lvl, self._pkg_level_default())
         item.fpkg_retail_normalize = bool(params.get("retail_normalize", True))
         item.fpkg_hdr_flag         = _hdr_mode(params.get("hdr_flag", "auto"))
         item.fpkg_regen_playgo     = bool(params.get("regen_playgo", False))
@@ -14620,7 +14609,7 @@ class App:
             info["Compression"] = (tr(".ffpfsc, zlib level {v}, 64 KiB blocks, {v2}", v=self._ffpfsc_level(item), v2=tr('cores by game size') if cores == 0 else tr('{n} cores', n=cores)))
         elif out == ".pkg":
             p = self._fpkg_params_of(item)
-            speed = tr("level {n}", n=int(p.get('level', 0)))
+            speed = tr("level {n}", n=int(p.get('level', PKG_LEVEL_DEFAULT)))
             try:
                 cores = int(self.cpu_count_var.get())
             except (TypeError, ValueError):
@@ -15026,7 +15015,7 @@ class App:
                     if _v and not (attr == "fpkg_version" and _v == "01.000.000"):
                         cmd += [flag, _v]
                 _lvl = getattr(item, "fpkg_level", None)
-                cmd += ["--compression-level", str(int(self._pkg_level_default() if _lvl is None else _lvl))]
+                cmd += ["--compression-level", str(self._pkg_level_default() if _lvl is None else clamp_pkg_level(_lvl))]
             if self.verbose_var.get():
                 cmd.append("--verbose")
             # an earlier folder is replaced only when the start's "already exists" rule said so
@@ -15184,11 +15173,11 @@ class App:
             tstr = str(Path(bt)) if bt else str(temp)
             if tstr:
                 cmd += ["--temp-dir", tstr]
-            # Kraken: 7 normal, -4 fast (0..9 are all the same). never the tuning-bar level
+            # Kraken 0..13, default 4; never the tuning-bar level
             _lvl = getattr(item, "fpkg_level", None)
             if _lvl is None:
                 _lvl = self._pkg_level_default()
-            cmd += ["--compression-level", str(int(_lvl))]
+            cmd += ["--compression-level", str(clamp_pkg_level(_lvl))]
             try:
                 out.mkdir(parents=True, exist_ok=True)
             except Exception:

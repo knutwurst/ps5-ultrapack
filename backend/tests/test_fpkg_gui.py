@@ -23,7 +23,9 @@ os.environ["PS5_TK_DIALOGS"] = "1"
 (S / "app_dir").mkdir(parents=True, exist_ok=True)
 # no sounds or notifications on the test machine
 (S / "app_dir" / "settings.json").write_text('{"first_run_done": true, "show_space_dialog": false, '
-                                             '"sound_complete": false, "sound_error": false, "notify": "off"}',
+                                             '"sound_complete": false, "sound_error": false, "notify": "off", '
+                                             # a profile from before the 0..13 .pkg levels: its 0 becomes 4
+                                             '"fpkg_defaults": {"inner": "kraken", "level": 0, "v212": true, "v1112": true}}',
                                              encoding="utf-8")
 HBT = fetch_hbt(S / "hbt"); OUT = S / "gui_drive_out"; OUT.mkdir()
 subprocess.run([sys.executable, "-u", str(CLI), str(HBT), str(S / "c2_ffpfsc"), "--pack", "--overwrite"], capture_output=True, timeout=300)
@@ -155,6 +157,9 @@ try:
     ok("dialogs.no-sheets-on-macos", len(_seen_opts) == 4 and not any("parent" in o for o in _seen_opts)
        if sys.platform == "darwin" else True, str([sorted(o) for o in _seen_opts]))
     ok("driver.app-dir-isolated", Path(m.APP_DIR).resolve() == (S / "app_dir").resolve(), f"APP_DIR={m.APP_DIR}")
+    _st = m.load_settings()
+    ok("settings.pkg-level-moved-once", _st.get(m.PKG_LEVEL_SCALE_FLAG) is True and _st["fpkg_defaults"]["level"] == 4
+       and app.fpkg_defaults["level"] == 4, f"{_st.get('fpkg_defaults')} app={app.fpkg_defaults}")
     it = m.GameItem.from_fpkg_build(HBT, output_path=str(OUT), content_id="UP9000-PPSA99099_00-PROSPERO00000000",
                                     title_id="PPSA99099", title="HBT", inner_mode="kraken", kraken_backend="builtin", level=5)
     cmd, cwd, outdir, temp = app.build_command(it)
@@ -181,17 +186,17 @@ try:
     ok("dialog.autofill.cid", dlg.cid_var.get() == CID, dlg.cid_var.get())
     ok("dialog.autofill.tid", dlg.tid_var.get() == "PPSA99099", dlg.tid_var.get())
     ok("dialog.pkg.panel-shown", dlg._to_key() == "pkg" and dlg._pkg_opts.winfo_manager() != "", dlg._to_key())
-    ok("dialog.pkg-level-default-0", dlg.pkg_level_var.get() == 0 and app.fpkg_defaults.get("level") == 0,
+    ok("dialog.pkg-level-default-4", dlg.pkg_level_var.get() == 4 and app.fpkg_defaults.get("level") == 4,
        f"dialog={dlg.pkg_level_var.get()} default={app.fpkg_defaults.get('level')}")
-    dlg.out_var.set(str(OUT)); dlg.inner_var.set("kraken"); dlg.pkg_level_var.set(-4)
+    dlg.out_var.set(str(OUT)); dlg.inner_var.set("kraken"); dlg.pkg_level_var.set(0)
     n0 = len(app.queue); dlg._add(); settle()
     q = app.queue[-1] if app.queue else None
     ok("dialog.add.queued", len(app.queue) == n0 + 1 and q.operation == "chain" and q.chain_to == "pkg", f"queue={len(app.queue)} errors={errors[-1:]}")
-    ok("dialog.add.fields", q.fpkg_inner_mode == "kraken" and q.fpkg_level == -4 and q.fpkg_content_id == CID
+    ok("dialog.add.fields", q.fpkg_inner_mode == "kraken" and q.fpkg_level == 0 and q.fpkg_content_id == CID
        and q.files > 0 and q.path == HBT, f"{q.fpkg_inner_mode}/{q.fpkg_level}/{q.fpkg_content_id}/files={q.files}")
-    ok("dialog.add.remembered", app.fpkg_defaults["inner"] == "kraken" and app.fpkg_defaults["level"] == -4, str(app.fpkg_defaults))
+    ok("dialog.add.remembered", app.fpkg_defaults["inner"] == "kraken" and app.fpkg_defaults["level"] == 0, str(app.fpkg_defaults))
     cmdq, *_ = app.build_command(q)
-    ok("build_command.fast-preset", "--compression-level" in cmdq and cmdq[cmdq.index("--compression-level")+1] == "-4", " ".join(cmdq[-8:]))
+    ok("build_command.fast-preset", "--compression-level" in cmdq and cmdq[cmdq.index("--compression-level")+1] == "0", " ".join(cmdq[-8:]))
     # a .pkg to .pkg with nothing to change is a copy; "Rebuild" makes it a build that reads the old package
     if pkg:
         dr = m.JobDialog(app, init_src=str(pkg), init_to="pkg"); root.update()
@@ -611,10 +616,10 @@ try:
     idx = app.queue.index(q)
     dlg3 = m.JobDialog(app, item=q); root.update()
     ok("dialog.edit.preselects-pkg", dlg3._to_key() == "pkg" and dlg3._pkg_opts.winfo_manager() != ""
-       and dlg3.pkg_level_var.get() == -4, f"{dlg3._to_key()}/{dlg3.pkg_level_var.get()}")
-    dlg3.pkg_level_var.set(7); dlg3.title_var.set("Edited"); dlg3._add(); settle()
+       and dlg3.pkg_level_var.get() == 0, f"{dlg3._to_key()}/{dlg3.pkg_level_var.get()}")
+    dlg3.pkg_level_var.set(11); dlg3.title_var.set("Edited"); dlg3._add(); settle()
     q = app.queue[idx]
-    ok("dialog.edit.saved", q.fpkg_level == 7 and q.fpkg_title == "Edited", f"{q.fpkg_level}/{q.fpkg_title} errors={errors[-1:]}")
+    ok("dialog.edit.saved", q.fpkg_level == 11 and q.fpkg_title == "Edited", f"{q.fpkg_level}/{q.fpkg_title} errors={errors[-1:]}")
     dlg3b = m.JobDialog(app, item=q); root.update(); dlg3b.to_var.set(L["ffpfsc"]); root.update()
     ok("dialog.edit.panel-hidden", dlg3b._pkg_opts.winfo_manager() == "", dlg3b._to_key())
     dlg3b._add(); settle()
@@ -633,7 +638,7 @@ try:
     _prev_dll = app.pubtools_dll_var.get(); app.pubtools_dll_var.set("/nonexistent/libScePubTools.dll")
     dlg4x = m.JobDialog(app, init_src=str(HBT), init_to="pkg"); root.update()
     ok("dialog.backend-row-windows-only", (dlg4x._back_row is None) if sys.platform != "win32" else dlg4x._back_row is not None, "")
-    px = m.GameItem(HBT); app._as_fpkg_job(px, {"inner": "none", "backend": "publishingtools", "level": 7, "dll": "/nonexistent/x.dll"})
+    px = m.GameItem(HBT); app._as_fpkg_job(px, {"inner": "none", "backend": "publishingtools", "level": 11, "dll": "/nonexistent/x.dll"})
     ok("as-fpkg.publishingtools-forced-builtin", (px.fpkg_kraken_backend == "builtin" and px.fpkg_pubtools_dll == "") if sys.platform != "win32" else px.fpkg_kraken_backend == "publishingtools", f"{px.fpkg_kraken_backend}")
     dlg4x.destroy(); app.pubtools_dll_var.set(_prev_dll)
     dlg4.out_var.set(str(OUT)); dlg4.cid_var.set("garbage"); n2 = len(app.queue); dlg4._add(); settle()
@@ -973,7 +978,7 @@ try:
        " ".join(a for a in jcmd if a.endswith(".ffpfsc")) + f" out={jout}")
     jd2 = m.JobDialog(app, init_src=str(FF)); root.update()
     ok("job.detect.ffpfsc", jd2._kind == "ffpfsc" and jd2._look_btn.winfo_manager() == "pack", jd2.detect_var.get())
-    jd2.to_var.set(".pkg"); jd2.out_var.set(str(OUT / "job")); jd2.pkg_level_var.set(-4); root.update()
+    jd2.to_var.set(".pkg"); jd2.out_var.set(str(OUT / "job")); jd2.pkg_level_var.set(0); root.update()
     ok("job.pkg.sign-forced", jd2._sign_cb.cget("state") == "disabled" and jd2._sign_fixed.winfo_manager() == "pack"
        and jd2._sign_cb.winfo_manager() == "", str(jd2._sign_cb.cget("state")))
     ok("job.check.reads-container", str(jd2._check_btn.cget("state")) == "normal"
@@ -982,10 +987,10 @@ try:
     ok("job.summary.pkg", jd2.summary_var.get() == "Build .pkg", jd2.summary_var.get())
     n0 = len(app.queue); jd2._add(); settle(); j2 = app.queue[-1]
     ok("job.add.pkg-item", len(app.queue) == n0 + 1 and j2.operation == "chain" and j2.chain_to == "pkg"
-       and getattr(j2, "fpkg_level", None) == -4, f"errors={errors}")
+       and getattr(j2, "fpkg_level", None) == 0, f"errors={errors}")
     jcmd2, *_ = app.build_command(j2)
     ok("job.build_command.pkg-flags", jcmd2[jcmd2.index("--to") + 1] == "pkg" and "--fpkg-inner" in jcmd2
-       and jcmd2[jcmd2.index("--compression-level") + 1] == "-4" and "--backport-target" not in jcmd2,
+       and jcmd2[jcmd2.index("--compression-level") + 1] == "0" and "--backport-target" not in jcmd2,
        " ".join(jcmd2[-12:]))
     if pkg:
         jd3 = m.JobDialog(app, init_src=str(pkg)); root.update()

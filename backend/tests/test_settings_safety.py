@@ -186,6 +186,43 @@ class AppTmpDirs(unittest.TestCase):
         self.assertFalse(m._is_app_tmp_dir("tmp_notes"))
 
 
+class PkgLevelScale(_Profile):
+    """stored .pkg levels move from the library's -4..9 to the app's 0..13 once"""
+
+    OLD = {"fpkg_defaults": {"inner": "kraken", "level": 0, "v212": True, "v1112": True},
+           "rescan_template": {"to": "pkg", "ff_level": 7, "pkg_params": {"inner": "kraken", "level": -4}},
+           "queue": [{"operation": "chain", "fpkg_level": 7}, {"operation": "pack", "compression_level": 7},
+                     {"operation": "chain", "fpkg_level": 9}, {"operation": "chain", "fpkg_level": -9}, "junk"]}
+
+    def test_levels_move_by_four_and_clamp(self):
+        upd = m.migrate_pkg_levels(json.loads(json.dumps(self.OLD)))
+        self.assertTrue(upd[m.PKG_LEVEL_SCALE_FLAG])
+        self.assertEqual(upd["fpkg_defaults"]["level"], 4)
+        self.assertEqual(upd["rescan_template"]["pkg_params"]["level"], 0)
+        self.assertEqual(upd["rescan_template"]["ff_level"], 7)          # the zlib level stays
+        self.assertEqual([d.get("fpkg_level") if isinstance(d, dict) else d for d in upd["queue"]],
+                         [11, None, 13, 0, "junk"])
+        self.assertEqual(upd["queue"][1]["compression_level"], 7)
+
+    def test_without_v212_the_old_reset_lands_on_the_new_default(self):
+        upd = m.migrate_pkg_levels({"fpkg_defaults": {"inner": "kraken", "level": 7}})
+        self.assertEqual((upd["fpkg_defaults"]["level"], upd["fpkg_defaults"]["v212"]), (4, True))
+
+    def test_applied_once(self):
+        m.save_settings(json.loads(json.dumps(self.OLD)))
+        upd = m.migrate_pkg_levels(m.load_settings())
+        self.assertTrue(m.save_settings(upd))
+        after = m.load_settings()
+        self.assertEqual(m.migrate_pkg_levels(after), {})
+        self.assertEqual((after["fpkg_defaults"]["level"], after["queue"][0]["fpkg_level"]), (4, 11))
+
+    def test_a_fresh_profile_only_gets_the_flag(self):
+        self.assertEqual(m.migrate_pkg_levels({}), {m.PKG_LEVEL_SCALE_FLAG: True})
+
+    def test_clamp(self):
+        self.assertEqual([m.clamp_pkg_level(v) for v in (-1, 0, 13, 14, "x", None)], [0, 0, 13, 13, 4, 4])
+
+
 class SameDrive(unittest.TestCase):
 
     def test_missing_folders_use_their_existing_ancestor(self):

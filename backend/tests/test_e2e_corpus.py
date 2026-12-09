@@ -184,7 +184,7 @@ def main() -> int:
 
     # C1: container or folder to .pkg, validate, extract
     rc, log = e.backend([str(src), str(work / "C1"), "--fpkg-build", str(src), "--fpkg-inner", "kraken",
-                         "--fpkg-kraken-backend", "builtin", "--compression-level", "7", "--temp-dir", str(tmp)], "C1-build")
+                         "--fpkg-kraken-backend", "builtin", "--compression-level", "11", "--temp-dir", str(tmp)], "C1-build")
     pkg = next((work / "C1").glob("*.pkg"), None)
     if e.check("C1.build", rc == 0 and pkg is not None, log[-300:]):
         e.check("C1.validate", "summary:" in log and " 0 failed" in log, next((l for l in log.splitlines() if "summary:" in l), ""))
@@ -228,7 +228,7 @@ def main() -> int:
         c5a = None
         for tag, s in (("C5a", ref), ("C5b", src)):
             rc, log = e.backend([str(s), str(work / tag), "--fpkg-build", str(s), "--fpkg-inner", "kraken",
-                                 "--fpkg-kraken-backend", "builtin", "--compression-level", "7",
+                                 "--fpkg-kraken-backend", "builtin", "--compression-level", "11",
                                  "--fpkg-deterministic", "--temp-dir", str(tmp)], f"{tag}-build")
             p = next((work / tag).glob("*.pkg"), None)
             shas.append(E2E.sha(p) if (rc == 0 and p) else f"failed:{tag}")
@@ -243,7 +243,7 @@ def main() -> int:
             if e.check("C6.extract", x.returncode == 0, (x.stderr or "")[-300:]):
                 rc, log = e.backend([str(work / "C6x"), str(work / "C6"), "--fpkg-build", str(work / "C6x"),
                                      "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin",
-                                     "--compression-level", "7", "--fpkg-deterministic", "--temp-dir", str(tmp)], "C6-build")
+                                     "--compression-level", "11", "--fpkg-deterministic", "--temp-dir", str(tmp)], "C6-build")
                 p6 = next((work / "C6").glob("*.pkg"), None)
                 s6 = E2E.sha(p6) if (rc == 0 and p6) else "failed:C6"
                 detail = f"{shas[0][:16]} vs {s6[:16]}"

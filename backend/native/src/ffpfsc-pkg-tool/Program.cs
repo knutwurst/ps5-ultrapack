@@ -117,7 +117,8 @@ internal static partial class Program
         Console.WriteLine("      --pubtools-dll <path>        libScePubTools.dll for kraken/publishingtools");
         Console.WriteLine("      --deterministic              byte-reproducible build");
         Console.WriteLine("      --temp <dir>                 intermediate files go here (default: $TMPDIR)");
-        Console.WriteLine("      --level <n>                  compression level: Kraken -4..9, zlib 0..9 (default 7)");
+        Console.WriteLine("      --level <n>                  compression level 0..13 (the app's default is 4); the library gets");
+        Console.WriteLine("                                   level - 4: Kraken -4..9, zlib 0..9 (without --level: its own default)");
         Console.WriteLine("      --playgo-chunks <1..255>     chunk count when the builder generates the PlayGo set (default 1). A source");
         Console.WriteLine("                                   sce_sys/playgo-chunk.dat overrides it: its chunk and scenario counts, file");
         Console.WriteLine("                                   assignments, labels and languages are kept, the image ranges are rebuilt.");
@@ -1474,6 +1475,7 @@ internal static partial class Program
         bool amprIndex = true;            // rebuild ampr_emu.index when the AMPR emulator is shipped
         bool innerInPackage = true;       // the inner image is written straight into the package, no copy in temp
         string hdrFlag = "auto";  // attribute bit 29 (HDR): auto, on or off
+        int? level = null;                // --level as the app counts it, 0..13
 
         var opts = new ProsperoBuildOptions
         {
@@ -1570,9 +1572,11 @@ internal static partial class Program
                 {
                     var v = Need(args, ref i, a);
                     if (!int.TryParse(v, out int lvl)) throw new ArgumentException("--level needs an integer");
-                    // Kraken accepts -4..9 (drakmor's encoder), the legacy zlib path 0..9.
-                    opts.KrakenCompressionLevel = Math.Clamp(lvl, -4, 9);
-                    opts.LegacyZlibCompressionLevel = Math.Clamp(lvl, 0, 9);
+                    // the only place our 0..13 meets the library's Oodle scale: Kraken -4..9, the legacy zlib path 0..9
+                    level = Math.Clamp(lvl, 0, 13);
+                    int libLevel = level.Value - 4;
+                    opts.KrakenCompressionLevel = libLevel;
+                    opts.LegacyZlibCompressionLevel = Math.Clamp(libLevel, 0, 9);
                     break;
                 }
                 case "--playgo-chunks":
@@ -2110,7 +2114,7 @@ internal static partial class Program
             return 1;
         }
 
-        Console.Error.WriteLine($"[info] build  {opts.SourceFolder} -> {opts.OutputFolder}  (inner={opts.InnerCompression}, backend={opts.KrakenBackend}, level={opts.KrakenCompressionLevel}, workers={(opts.KrakenMaxDegreeOfParallelism == 0 ? $"auto ({Environment.ProcessorCount})" : opts.KrakenMaxDegreeOfParallelism.ToString())}, temp={opts.TemporaryDirectory ?? "$TMPDIR"}, chunks={opts.PlayGoChunkCount}, fake-sign={autoFakeSign}, retail-normalize={doRetailNormalize})");
+        Console.Error.WriteLine($"[info] build  {opts.SourceFolder} -> {opts.OutputFolder}  (inner={opts.InnerCompression}, backend={opts.KrakenBackend}, level={(level is int l ? l.ToString() : "default")} (library {opts.KrakenCompressionLevel}), workers={(opts.KrakenMaxDegreeOfParallelism == 0 ? $"auto ({Environment.ProcessorCount})" : opts.KrakenMaxDegreeOfParallelism.ToString())}, temp={opts.TemporaryDirectory ?? "$TMPDIR"}, chunks={opts.PlayGoChunkCount}, fake-sign={autoFakeSign}, retail-normalize={doRetailNormalize})");
 
         // cleanup removes only what this build wrote; a .pkg the user drops in meanwhile stays
         string outFull = Path.GetFullPath(opts.OutputFolder);
