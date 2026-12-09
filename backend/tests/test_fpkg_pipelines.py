@@ -56,7 +56,7 @@ class TestResult:
 
 class Runner:
     def __init__(self, work: Path, keep: bool):
-        self.work = work
+        self.work = work.resolve()        # child processes run in other folders
         self.keep = keep
         self.work.mkdir(parents=True, exist_ok=True)
         self.results: list[TestResult] = []
