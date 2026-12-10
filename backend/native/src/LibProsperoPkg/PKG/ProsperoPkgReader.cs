@@ -97,14 +97,14 @@ public static class ProsperoPkgReader
 		Span<byte> span = array.AsSpan();
 		ProsperoFihHeader prosperoFihHeader = new ProsperoFihHeader
 		{
-			SignedByte = array[5]
+			SignedByte = array[5],
+			PfsImageOffset = BinaryPrimitives.ReadUInt64LittleEndian(span[16..]),
+			PfsImageSize = BinaryPrimitives.ReadUInt64LittleEndian(span[24..]),
+			EmbeddedCntOffset = BinaryPrimitives.ReadUInt64LittleEndian(span[88..]),
+			InnerImageBlockCount = BinaryPrimitives.ReadUInt32LittleEndian(span[144..]),
+			MetadataBlockCount = BinaryPrimitives.ReadUInt32LittleEndian(span[148..]),
+			NapsLayoutSize = BinaryPrimitives.ReadUInt64LittleEndian(span[168..])
 		};
-		prosperoFihHeader.PfsImageOffset = BinaryPrimitives.ReadUInt64LittleEndian(span[16..]);
-		prosperoFihHeader.PfsImageSize = BinaryPrimitives.ReadUInt64LittleEndian(span[24..]);
-		prosperoFihHeader.EmbeddedCntOffset = BinaryPrimitives.ReadUInt64LittleEndian(span[88..]);
-		prosperoFihHeader.InnerImageBlockCount = BinaryPrimitives.ReadUInt32LittleEndian(span[144..]);
-		prosperoFihHeader.MetadataBlockCount = BinaryPrimitives.ReadUInt32LittleEndian(span[148..]);
-		prosperoFihHeader.NapsLayoutSize = BinaryPrimitives.ReadUInt64LittleEndian(span[168..]);
 		return prosperoFihHeader;
 	}
 
@@ -120,17 +120,17 @@ public static class ProsperoPkgReader
 		}
 		ProsperoPkgHeader prosperoPkgHeader = new ProsperoPkgHeader
 		{
-			Magic = array[..4]
+			Magic = array[..4],
+			Flags = BinaryPrimitives.ReadUInt32BigEndian(span[4..]),
+			EntryCount = BinaryPrimitives.ReadUInt32BigEndian(span[16..]),
+			ScEntryCount = BinaryPrimitives.ReadUInt16BigEndian(span[20..]),
+			EntryTableOffset = BinaryPrimitives.ReadUInt32BigEndian(span[24..]),
+			BodyOffset = BinaryPrimitives.ReadUInt64BigEndian(span[32..]),
+			BodySize = BinaryPrimitives.ReadUInt64BigEndian(span[40..]),
+			ContentId = ReadNulTrimmedAscii(span.Slice(64, 48)),
+			DrmType = BinaryPrimitives.ReadUInt32BigEndian(span[112..]),
+			ContentType = BinaryPrimitives.ReadUInt32BigEndian(span[116..])
 		};
-		prosperoPkgHeader.Flags = BinaryPrimitives.ReadUInt32BigEndian(span[4..]);
-		prosperoPkgHeader.EntryCount = BinaryPrimitives.ReadUInt32BigEndian(span[16..]);
-		prosperoPkgHeader.ScEntryCount = BinaryPrimitives.ReadUInt16BigEndian(span[20..]);
-		prosperoPkgHeader.EntryTableOffset = BinaryPrimitives.ReadUInt32BigEndian(span[24..]);
-		prosperoPkgHeader.BodyOffset = BinaryPrimitives.ReadUInt64BigEndian(span[32..]);
-		prosperoPkgHeader.BodySize = BinaryPrimitives.ReadUInt64BigEndian(span[40..]);
-		prosperoPkgHeader.ContentId = ReadNulTrimmedAscii(span.Slice(64, 48));
-		prosperoPkgHeader.DrmType = BinaryPrimitives.ReadUInt32BigEndian(span[112..]);
-		prosperoPkgHeader.ContentType = BinaryPrimitives.ReadUInt32BigEndian(span[116..]);
 		return prosperoPkgHeader;
 	}
 
@@ -152,13 +152,13 @@ public static class ProsperoPkgReader
 			ProsperoPkgEntry prosperoPkgEntry = new ProsperoPkgEntry
 			{
 				RawId = num3,
-				Id = (Enum.IsDefined(typeof(ProsperoEntryId), num3) ? ((ProsperoEntryId)num3) : ProsperoEntryId.Unknown)
+				Id = (Enum.IsDefined(typeof(ProsperoEntryId), num3) ? ((ProsperoEntryId)num3) : ProsperoEntryId.Unknown),
+				NameTableOffset = BinaryPrimitives.ReadUInt32BigEndian(span[4..]),
+				Flags1 = BinaryPrimitives.ReadUInt32BigEndian(span[8..]),
+				Flags2 = BinaryPrimitives.ReadUInt32BigEndian(span[12..]),
+				DataOffset = BinaryPrimitives.ReadUInt32BigEndian(span[16..]),
+				DataSize = BinaryPrimitives.ReadUInt32BigEndian(span[20..])
 			};
-			prosperoPkgEntry.NameTableOffset = BinaryPrimitives.ReadUInt32BigEndian(span[4..]);
-			prosperoPkgEntry.Flags1 = BinaryPrimitives.ReadUInt32BigEndian(span[8..]);
-			prosperoPkgEntry.Flags2 = BinaryPrimitives.ReadUInt32BigEndian(span[12..]);
-			prosperoPkgEntry.DataOffset = BinaryPrimitives.ReadUInt32BigEndian(span[16..]);
-			prosperoPkgEntry.DataSize = BinaryPrimitives.ReadUInt32BigEndian(span[20..]);
 			list.Add(prosperoPkgEntry);
 		}
 		return list;

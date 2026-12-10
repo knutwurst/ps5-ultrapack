@@ -732,21 +732,16 @@ public static class ProsperoNapsMeta
 			ProsperoNapsIntegrityContext prosperoNapsIntegrityContext = new ProsperoNapsIntegrityContext
 			{
 				InnerImageSize = innerImageSize,
-				MountImage = mountImage
+				MountImage = mountImage,
+				PhysicalInnerImage = inner?.Image ?? ReadOnlyMemory<byte>.Empty,
+				PhysicalInnerImagePath = ((inner?.ImageStreamFactory != null) ? null : inner?.ImagePath),
+				OpenPhysicalImage = inner?.ImageStreamFactory,
+				PfsImageKey = pfsImageKey ?? ReadOnlyMemory<byte>.Empty,
+				PfsImageSeed = pfsImageSeed ?? ReadOnlyMemory<byte>.Empty,
+				MappingBlocks = list,
+				PhysicalBlockDigests = inner?.PhysicalBlockDigests ?? ReadOnlyMemory<byte>.Empty,
+				PhysicalBlockCheckCodes = inner?.PhysicalBlockCheckCodes ?? ReadOnlyMemory<byte>.Empty
 			};
-			byte[] array3 = inner?.Image;
-			prosperoNapsIntegrityContext.PhysicalInnerImage = ((array3 != null) ? ((ReadOnlyMemory<byte>)array3) : ReadOnlyMemory<byte>.Empty);
-			prosperoNapsIntegrityContext.PhysicalInnerImagePath = ((inner?.ImageStreamFactory != null) ? null : inner?.ImagePath);
-			prosperoNapsIntegrityContext.OpenPhysicalImage = inner?.ImageStreamFactory;
-			array3 = pfsImageKey;
-			prosperoNapsIntegrityContext.PfsImageKey = ((array3 != null) ? ((ReadOnlyMemory<byte>)array3) : ReadOnlyMemory<byte>.Empty);
-			array3 = pfsImageSeed;
-			prosperoNapsIntegrityContext.PfsImageSeed = ((array3 != null) ? ((ReadOnlyMemory<byte>)array3) : ReadOnlyMemory<byte>.Empty);
-			prosperoNapsIntegrityContext.MappingBlocks = list;
-			array3 = inner?.PhysicalBlockDigests;
-			prosperoNapsIntegrityContext.PhysicalBlockDigests = ((array3 != null) ? ((ReadOnlyMemory<byte>)array3) : ReadOnlyMemory<byte>.Empty);
-			array3 = inner?.PhysicalBlockCheckCodes;
-			prosperoNapsIntegrityContext.PhysicalBlockCheckCodes = ((array3 != null) ? ((ReadOnlyMemory<byte>)array3) : ReadOnlyMemory<byte>.Empty);
 			return (Context: prosperoNapsIntegrityContext, IhshPrefixes: array, RollingHashes: array2);
 		}
 		finally

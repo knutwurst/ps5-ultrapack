@@ -87,12 +87,8 @@ internal sealed class PhysicalLayoutStream : Stream
 					{
 						int num2 = list.Count - 1;
 						PhysicalCopyExtent value = list[list.Count - 1];
-						checked
-						{
-							value.Length = list[unchecked(list.Count - 1)].Length + current.Length;
-							list[num2] = value;
-							continue;
-						}
+						list[num2] = value with { Length = checked(list[list.Count - 1].Length + current.Length) };
+						continue;
 					}
 				}
 				list.Add(current);

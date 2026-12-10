@@ -583,13 +583,8 @@ public static class ProsperoPkgBuilder
 		{
 			throw new InvalidDataException("Region-hint file '" + path + "' must contain an array or an object with a hints array.");
 		}
-		using JsonElement.ArrayEnumerator arrayEnumerator = jsonElement.EnumerateArray().GetEnumerator();
-		ProsperoPfsRegionHint prosperoPfsRegionHint2;
-		ProsperoPfsShufflePattern shufflePattern;
-		ProsperoPfsRegionHint prosperoPfsRegionHint;
-		for (; arrayEnumerator.MoveNext(); prosperoPfsRegionHint2.ShufflePattern = shufflePattern, output.Add(prosperoPfsRegionHint))
+		foreach (JsonElement current in jsonElement.EnumerateArray())
 		{
-			JsonElement current = arrayEnumerator.Current;
 			if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty("path", out var value2) || value2.ValueKind != JsonValueKind.String || !current.TryGetProperty("offset", out var value3) || !current.TryGetProperty("length", out var value4))
 			{
 				throw new InvalidDataException("Region-hint file '" + path + "' contains an incomplete entry.");
@@ -598,29 +593,18 @@ public static class ProsperoPkgBuilder
 			{
 				throw new InvalidDataException("Region-hint file '" + path + "' entry has no shuffle pattern.");
 			}
-			prosperoPfsRegionHint = new ProsperoPfsRegionHint
+			output.Add(new ProsperoPfsRegionHint
 			{
 				Path = value2.GetString(),
 				Offset = ParseRegionHintInteger(value3, "offset"),
-				Length = ParseRegionHintInteger(value4, "length")
-			};
-			prosperoPfsRegionHint2 = prosperoPfsRegionHint;
-			switch (value5.ValueKind)
-			{
-			case JsonValueKind.String:
-				shufflePattern = ParseRegionHintPattern(value5.GetString());
-				continue;
-			case JsonValueKind.Number:
-			{
-				if (value5.TryGetInt32(out var value6) && Enum.IsDefined((ProsperoPfsShufflePattern)value6))
+				Length = ParseRegionHintInteger(value4, "length"),
+				ShufflePattern = value5.ValueKind switch
 				{
-					shufflePattern = (ProsperoPfsShufflePattern)value6;
-					continue;
+					JsonValueKind.String => ParseRegionHintPattern(value5.GetString()),
+					JsonValueKind.Number when value5.TryGetInt32(out var value6) && Enum.IsDefined((ProsperoPfsShufflePattern)value6) => (ProsperoPfsShufflePattern)value6,
+					_ => throw new InvalidDataException("Region-hint file '" + path + "' contains an invalid shuffle pattern.")
 				}
-				break;
-			}
-			}
-			throw new InvalidDataException("Region-hint file '" + path + "' contains an invalid shuffle pattern.");
+			});
 		}
 	}
 

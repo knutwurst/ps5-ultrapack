@@ -189,22 +189,19 @@ public sealed class CompressedPfsFile
 			Version = ((num == 3) ? PfsCompressionFormat.Version3 : PfsCompressionFormat.Version2),
 			Algorithm = (CompressionAlgorithm)span[16],
 			CompressionLevel = (sbyte)span[17],
-			WindowBits = span[18]
+			WindowBits = span[18],
+			BlockSize = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(span[8..])),
+			UncompressedSize = uncompressedSize,
+			TotalCompressedSize = totalCompressedSize,
+			FileDigest = buffer.Slice(40, 32),
+			GitHash = gitHash,
+			DataOffset = dataOffset,
+			Blocks = blocks,
+			_shuffleRange = RangeOf(2),
+			_boundaryRange = RangeOf(3),
+			_blockHashRange = RangeOf(4)
 		};
-		checked
-		{
-			compressedPfsFile.BlockSize = (int)BinaryPrimitives.ReadUInt32LittleEndian(span[8..]);
-			compressedPfsFile.UncompressedSize = uncompressedSize;
-			compressedPfsFile.TotalCompressedSize = totalCompressedSize;
-			compressedPfsFile.FileDigest = buffer.Slice(40, 32);
-			compressedPfsFile.GitHash = gitHash;
-			compressedPfsFile.DataOffset = dataOffset;
-			compressedPfsFile.Blocks = blocks;
-			compressedPfsFile._shuffleRange = RangeOf(2);
-			compressedPfsFile._boundaryRange = RangeOf(3);
-			compressedPfsFile._blockHashRange = RangeOf(4);
-			return compressedPfsFile;
-		}
+		return compressedPfsFile;
 		(int, int) RangeOf(int id)
 		{
 			if (!sections.TryGetValue(id, out (long, long) value3) || !InRange(len, value3.Item1, value3.Item2))

@@ -767,17 +767,13 @@ public static class ProsperoNapsImage
 		{
 			throw new InvalidDataException($"NAPS span graph used {list2.Count} of {num10} normal entries.");
 		}
-		ProsperoNapsPlan prosperoNapsPlan = new ProsperoNapsPlan
+		IReadOnlyList<NapsFileOffsetEntry> fileOffsets = layout.FileOffsets;
+		return new ProsperoNapsPlan
 		{
 			Spans = list2,
-			Files = list
+			Files = list,
+			UncompressedSize = checked((long)fileOffsets[fileOffsets.Count - 1].UncompressedOffsetStart)
 		};
-		IReadOnlyList<NapsFileOffsetEntry> fileOffsets = layout.FileOffsets;
-		checked
-		{
-			prosperoNapsPlan.UncompressedSize = (long)fileOffsets[unchecked(fileOffsets.Count - 1)].UncompressedOffsetStart;
-			return prosperoNapsPlan;
-		}
 	}
 
 	public static void Decompress(Stream pfsImage, NapsLayoutDocument layout, Stream destination)

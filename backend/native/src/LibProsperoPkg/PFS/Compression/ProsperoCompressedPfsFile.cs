@@ -219,22 +219,19 @@ public sealed class ProsperoCompressedPfsFile
 			Version = ((num == 3) ? ProsperoPfsCompressionFormat.Version3 : ProsperoPfsCompressionFormat.Version2),
 			Algorithm = (ProsperoCompressionAlgorithm)span[16],
 			CompressionLevel = (sbyte)span[17],
-			WindowBits = span[18]
+			WindowBits = span[18],
+			BlockSize = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(span[8..])),
+			UncompressedSize = uncompressedSize,
+			TotalCompressedSize = totalCompressedSize,
+			FileDigest = buffer.Slice(40, 32),
+			GitHash = gitHash,
+			DataOffset = dataOffset,
+			Blocks = blocks,
+			_shuffleRange = (sections.ContainsKey(258) ? RangeOf(258) : RangeOf(2)),
+			_boundaryRange = RangeOf(3),
+			_blockHashRange = RangeOf(4)
 		};
-		checked
-		{
-			prosperoCompressedPfsFile.BlockSize = (int)BinaryPrimitives.ReadUInt32LittleEndian(span[8..]);
-			prosperoCompressedPfsFile.UncompressedSize = uncompressedSize;
-			prosperoCompressedPfsFile.TotalCompressedSize = totalCompressedSize;
-			prosperoCompressedPfsFile.FileDigest = buffer.Slice(40, 32);
-			prosperoCompressedPfsFile.GitHash = gitHash;
-			prosperoCompressedPfsFile.DataOffset = dataOffset;
-			prosperoCompressedPfsFile.Blocks = blocks;
-			prosperoCompressedPfsFile._shuffleRange = (sections.ContainsKey(258) ? RangeOf(258) : RangeOf(2));
-			prosperoCompressedPfsFile._boundaryRange = RangeOf(3);
-			prosperoCompressedPfsFile._blockHashRange = RangeOf(4);
-			return prosperoCompressedPfsFile;
-		}
+		return prosperoCompressedPfsFile;
 		(int, int) RangeOf(int id)
 		{
 			if (!sections.TryGetValue(id, out (long, long) value5) || !InRange(len, value5.Item1, value5.Item2))
