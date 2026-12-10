@@ -1556,7 +1556,9 @@ def test_non_ascii_names(r: Runner):
     import unicodedata
     names = {"data/café.txt": b"nfc", unicodedata.normalize("NFD", "data/thé.txt"): b"nfd",
              "data/ä.txt": b"A", "data/ö.txt": b"O", "data/日本/語.bin": os.urandom(70000),
-             "data/\U0001F600 smile.dat": b"emoji", "data/trail.txt ": b"trail", "data/ lead.txt": b"lead"}
+             "data/\U0001F600 smile.dat": b"emoji", "data/ lead.txt": b"lead"}
+    if os.name != "nt":
+        names["data/trail.txt "] = b"trail"
     src = r.work / "names_utf8"; out = r.work / "names_utf8_out"; x = r.work / "names_utf8_x"
     for d in (src, out, x):
         shutil.rmtree(d, ignore_errors=True)
