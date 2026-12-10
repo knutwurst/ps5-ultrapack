@@ -100,6 +100,24 @@ an Unreal game can tie paks to chunk 530. The limit was 255 in `BuildLanguageChu
 chunk ids as bytes. `BuildLanguageChunkLayout` also gave extents only to one extra chunk per language
 (at most 31); every chunk gets one now.
 
+## Fixes after the reviews (2026-12-10)
+
+Found by three independent reviews of the fork; each has a regression test in `../LibUltraPkg.Tests` or
+`backend/tests/test_fpkg_pipelines.py` that fails on the 1.2.0 code.
+
+- **Kraken offsets with scaling.** `KrakenDecoder.CombineScaledOffsets` computed `low - offset * scale`;
+  the format is `offset * scale - low`, so matches pointed forwards. Only blocks from other encoders use
+  scaling; the built-in encoder never writes it.
+- **Truncated one-symbol Huffman arrays.** A code-length descriptor that reads past its input is
+  malformed; it decoded a single symbol from the reader's padding zeros.
+- **16-bit PlayGo file map ids.** `ValidateFicm` reads each id as 16 bits (it took the high byte as
+  reserved), and `ReadSourceLayout` refuses ids above 254 instead of cutting them to a byte.
+- **UTF-8 names.** `PfsDirent` wrote names as ASCII with a length in UTF-16 units, so every non-ASCII
+  character became `?`. Names are UTF-8 now, the encoding the path hashes use; ASCII names are unchanged.
+- **Block checks while reading.** `ProsperoOuterBlockVerifier` (new) checks each outer block against
+  `imagedigs.dat` the first time it is read; the inner image stream of `ProsperoPackageArchive` uses it, so
+  a damaged block stops an extract instead of being unpacked wrongly.
+
 ## Repairs of the recovered code
 
 These keep the behaviour of the 1.2.0 assembly where the decompiled code did not:
