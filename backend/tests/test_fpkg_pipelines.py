@@ -671,6 +671,27 @@ def test_pfs_version_from_param(r: Runner):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def test_scenario_images_get_dds(r: Runner):
+    src = r.work / "scen_src"; out = r.work / "scen_out"; x = r.work / "scen_x"
+    for d in (src, out, x):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    shutil.copyfile(src / "sce_sys" / "icon0.png", src / "sce_sys" / "playgo-scenario00.png")
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("scenario-dds.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            return
+        r.run_tool(["extract-inner", str(pkg), str(x)])
+        dds = (x / "sce_sys" / "playgo-scenario00.dds").read_bytes() if (x / "sce_sys" / "playgo-scenario00.dds").is_file() else b""
+        r.check("scenario-dds.bc7", len(dds) > 148 and dds[:4] == b"DDS " and struct.unpack_from("<I", dds, 128)[0] == 98,
+                "playgo-scenario00.png gets a BC7 playgo-scenario00.dds, like the icons", f"{len(dds)} bytes")
+    finally:
+        for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_completeness_against_the_original_list(r: Runner):
     # a dump against the file list of the package it came from (playgo-hash-table.dat): files missing
     # are counted, files that are not in it are named; a .pkg build logs the same
@@ -3077,6 +3098,7 @@ def main():
         ("header and tail damage",          test_header_and_tail_damage),
         ("fakelib header on rebuild",       test_fakelib_keeps_its_header_on_rebuild),
         ("pfs-version.dat from param.json", test_pfs_version_from_param),
+        ("scenario images get DDS",         test_scenario_images_get_dds),
         ("playgo own set",                  test_playgo_own_set),
         ("rebuild matches first build",     test_rebuild_matches_first_build),
         ("extract-outer default",            test_extract_outer_default),

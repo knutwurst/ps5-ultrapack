@@ -2106,7 +2106,8 @@ internal static partial class Program
                         {
                             var n = Path.GetFileName(f);
                             var ddsName = Path.ChangeExtension(n, ".dds");
-                            if (PresentationMedia.Kind(n) == null || !EntryNames.NameToId.ContainsKey(ddsName)) continue;
+                            bool scenarioPng = System.Text.RegularExpressions.Regex.IsMatch(n, @"^playgo-scenario\d\d\.png$");
+                            if ((PresentationMedia.Kind(n) == null && !scenarioPng) || !EntryNames.NameToId.ContainsKey(ddsName)) continue;
                             var ddsPath = Path.Combine(stagedSceSysE, ddsName);
                             var why = File.Exists(ddsPath)
                                 ? PresentationMedia.DdsProblem(ddsPath, PresentationMedia.ReadPng(f))
@@ -2236,6 +2237,10 @@ internal static partial class Program
             return 1;
         }
 
+        if (!opts.DeterministicBuild) opts.CreationTime = DateTime.UtcNow;
+        LibUltraPkg.Util.SourceHooks.StrictOfficial = Environment.GetEnvironmentVariable("PKGTOOL_OFFICIAL_STRICT") == "1";
+        if (LibUltraPkg.Util.SourceHooks.StrictOfficial)
+            Console.Error.WriteLine("  [strict] PKGTOOL_OFFICIAL_STRICT=1: inode-table pointers, app digests and the non-game flag as official packages have them (console test)");
         Console.Error.WriteLine($"[info] build  {opts.SourceFolder} -> {opts.OutputFolder}  (inner={opts.InnerCompression}, backend={opts.KrakenBackend}, level={(level is int l ? l.ToString() : "default")} (library {opts.KrakenCompressionLevel}), workers={(opts.KrakenMaxDegreeOfParallelism == 0 ? $"auto ({Environment.ProcessorCount})" : opts.KrakenMaxDegreeOfParallelism.ToString())}, temp={opts.TemporaryDirectory ?? "$TMPDIR"}, chunks={opts.PlayGoChunkCount}, fake-sign={autoFakeSign}, retail-normalize={doRetailNormalize})");
         RefuseUnpackablePaths(opts.SourceFolder!);
         RefuseInvalidGame(opts.SourceFolder!, opts, versionExplicit);
