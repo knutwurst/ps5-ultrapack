@@ -4487,8 +4487,6 @@ class JobDialog(EmbeddedDialog):
         "identity": "The package identity comes from the game's sce_sys/param.json when it is built. Fill these in "
                     "for a game folder without one (Content ID and Title ID are then required), or to supply what "
                     "param.json lacks.",
-        "codec":  "The codec layer of the image inside the package. kraken is the verified default; zlib and none "
-                  "are for experiments.",
         "compression": "How hard this job compresses. .ffpfsc: zlib 1 to 9, 7 is the default. .pkg: Kraken 0 to 13, 4 is"
                        " the default; 0 to 3 are fastest and about 2 % larger, 11 to 13 take 4 to 10 times as long for "
                        "the last 0.3 %. A new job starts from Settings › Compression.",
@@ -5053,11 +5051,6 @@ class JobDialog(EmbeddedDialog):
         self._ident_note = TextVar(value="")
         ctk.CTkLabel(ib, textvariable=self._ident_note, text_color=MUTED, font=ctk.CTkFont(size=11), anchor="w",
                       justify="left", wraplength=600).pack(fill="x", pady=(2, 6))
-        cr = ctk.CTkFrame(ib, fg_color=PANEL); cr.pack(fill="x", pady=(0, 4))
-        ctk.CTkLabel(cr, text="Codec layer:", text_color=MUTED, font=ctk.CTkFont(size=12)).pack(side="left", padx=(0, 6))
-        ctk.CTkSegmentedButton(cr, values=list(self._INNER), variable=self.inner_var, selected_color=ACCENT,
-                                selected_hover_color=ACCENT_HOVER, height=24).pack(side="left")
-        self._bind_help(self._HELP["codec"], cr)
         self._back_row = None
         if sys.platform == "win32":  # LibProsperoPkg refuses it elsewhere
             br = self._back_row = ctk.CTkFrame(ib, fg_color=PANEL); br.pack(fill="x", pady=(0, 4))
@@ -14373,8 +14366,7 @@ class App:
                 detail = format_size(getattr(item, "size", 0) or 0) + " → /app0"
             elif opn == "fpkg-build":
                 _b = (getattr(item, "fpkg_kraken_backend", "builtin") or "builtin")
-                _m = (getattr(item, "fpkg_inner_mode", "none") or "none")
-                detail = f"→ .pkg  ({_m}/{_b})"
+                detail = f"→ .pkg  ({_b})"
             elif opn == "copy":
                 _mode = {"move": "move", "organize": "move on the same drive, copy across drives"}.get(
                     getattr(item, "copy_mode", None), "copy, the source stays")
