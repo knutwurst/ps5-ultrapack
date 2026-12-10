@@ -9,6 +9,9 @@ Mono.Cecil patcher (`patches/CecilPatch` in the tool's folder, removed with this
 they became source code here. The numbers are the patch numbers used in the changelog and in older
 commits.
 
+The informational version is `1.2.0+a3ee4c1a6c37c6689717416c4962fa544e063e2c.ultrapack`, so
+`ffpfsc-pkg-tool version` shows that this is the changed library.
+
 ## Kept files
 
 **2, `fakelib/` stays whole.** `ProsperoPkgBuilder.BuildInnerTree`, local function
