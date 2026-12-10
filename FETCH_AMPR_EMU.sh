@@ -9,11 +9,8 @@ cd "$(dirname "$0")"
 # Git Bash on Windows has sha256sum, not shasum
 sha256() { if command -v shasum >/dev/null; then shasum -a 256 "$@"; else sha256sum "$@"; fi; }
 
-# the LZ4 packer (backend/ampr_pack, drakmor's ampr_emu tools) ships with the app, its licence beside it;
-# the runtime for LZ4 packs is ampr-emu-ng below, which reads both pack kinds
-mkdir -p backend/native/ampr
-install -m 644 backend/ampr_pack/LICENSE backend/native/ampr/LICENSE.ampr_emu
-rm -f backend/native/ampr/libSceAmpr.sprx
+# the LZ4 and zstd pack writers are the app's own code; nothing of ampr_emu ships any more
+rm -rf backend/native/ampr
 
 fetch() {   # file url sha256
     if [[ ! -f "${DL}/$1" ]] || ! echo "$3  ${DL}/$1" | sha256 -c --status; then
@@ -33,4 +30,4 @@ fetch libSceAmpr.sprx "https://github.com/quer3q/ampr-emu-ng/releases/download/v
 fetch "ampr-emu-ng-${NG_VER}-source.tar.gz" "https://github.com/quer3q/ampr-emu-ng/archive/${NG_COMMIT}.tar.gz" "${NG_SRC_SHA}"
 install -m 644 "${DL}/libSceAmpr.sprx" backend/native/ampr-ng/libSceAmpr.sprx
 tar -xzOf "${DL}/ampr-emu-ng-${NG_VER}-source.tar.gz" "ampr-emu-ng-${NG_COMMIT}/LICENSE" > backend/native/ampr-ng/LICENSE.ampr-emu-ng
-ls -l backend/native/ampr backend/native/ampr-ng
+ls -l backend/native/ampr-ng

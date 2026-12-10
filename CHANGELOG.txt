@@ -14,8 +14,20 @@ ZSTD PACKS
     unchanged.
   - LZ4 packs get ampr-emu-ng as their runtime too; it reads ampr_emu's
     LZ4 pack format. ampr_emu's own runtime (an upstream test build that
-    could crash some games when they save) is no longer shipped. The LZ4
-    packer stays ampr_emu's.
+    could crash some games when they save) is no longer shipped.
+
+LZ4 PACKS
+
+  - The LZ4 pack writer and reader are now the app's own code
+    (backend/lz4_format.py), as the zstd ones already were; the vendored
+    ampr_emu packer (backend/ampr_pack) is gone. For the same game and
+    profile the packs come out byte for byte as ampr_emu's packer wrote
+    them, so TOML profiles work as before. A test pins that against
+    hashes of ampr_emu's output.
+  - Unpack no longer needs ampr_assets.index.crc: without it every block
+    is still decoded and its size checked, as the log already said.
+  - ampr_emu.index is written by the app's own builder (backend/ampr_index.py)
+    for LZ4 and zstd packs, same bytes as before.
 
 ────────────────────────────────────────────────────────────────────────
   v2.8.1

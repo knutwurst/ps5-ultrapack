@@ -43,7 +43,7 @@ Their upstream authors and licenses:
 | **.NET 9 runtime** | [dotnet/runtime](https://github.com/dotnet/runtime) | **MIT** | self-contained inside `backend/native/ffpfsc-pkg-tool` |
 | **UnRAR** sources | [rarlab.com](https://www.rarlab.com/) by Alexander Roshal / RARLAB | **UnRAR license** (free for extraction; **may not** be used to reverse-engineer the RAR compression algorithm or to build a RAR-compatible compressor) | `backend/unrar/src/` (LICENSE: `backend/unrar/license.txt`) |
 | **7-Zip** 26.04 (Intel Mac build: `7zz` 25.01, which runs on macOS 15) | [7-zip.org](https://www.7-zip.org/) by Igor Pavlov; `7zz` from the macOS package (the slice of the app's architecture), `7za.exe` from 7-Zip Extra (x64), both unmodified otherwise | **GNU LGPL-2.1-or-later**, parts **BSD-3-Clause** and **BSD-2-Clause**; `7zz` also has code under the LGPL with the **unRAR license restriction** | fetched by `FETCH_7ZIP.sh` (pinned SHA-256) into `backend/native/7zz` and `backend/native/7za.exe`, not tracked in git; license texts ship beside them as `backend/native/LICENSE.7-Zip.macos` and `backend/native/LICENSE.7-Zip.windows` |
-| **ampr_emu** 0.4.2.1 (commit `e0b24bd`) | [drakmor/ampr_emu](https://github.com/drakmor/ampr_emu), the packer for LZ4 asset packs | **GPL-3.0** | `backend/ampr_pack/` (five tools, line endings normalised, otherwise unchanged; LICENSE and NOTICE there), shipped with the app as source, its LICENSE beside it as `backend/native/ampr/LICENSE.ampr_emu`. Since 2.8.2 the console runtime for LZ4 packs is ampr-emu-ng (next row), which reads ampr_emu's LZ4 pack format; ampr_emu's own runtime is no longer shipped. |
+| **ampr_emu** 0.4.2.1 (commit `e0b24bd`), format origin only | [drakmor/ampr_emu](https://github.com/drakmor/ampr_emu), whose LZ4 asset pack format (`AMPRPAK4`, `AMPRDAT3`, `AMPRCRC1`, `AMPRCFG1`) and `ampr_emu.index` (`AMPRIDX3`) the app writes | **GPL-3.0** | Nothing of ampr_emu ships any more. Up to 2.8.1 its packer was vendored in `backend/ampr_pack/`. Since 2.8.2 the LZ4 pack writer and reader (`backend/lz4_format.py`) and the `ampr_emu.index` builder (`backend/ampr_index.py`) are this project's own code, written from ps5-dump-forge's LZ4 reader and docs and ampr-emu-ng's manifest code. Their packing choices follow ampr_emu's `ampr_pack.py` 4.0, so the same game and profile give the same bytes; no code was copied. The console runtime for LZ4 packs is ampr-emu-ng (next row). |
 | **ampr-emu-ng** 0.5.2 (commit `ae5e1d1`) | [quer3q/ampr-emu-ng](https://github.com/quer3q/ampr-emu-ng), a hard fork of drakmor/ampr_emu; the console runtime that reads zstd and LZ4 packs (it statically links libzstd, BSD-3-Clause) | **GPL-3.0-or-later** | `libSceAmpr.sprx` from the v0.5.2 release, fetched by `FETCH_AMPR_EMU.sh` (pinned SHA-256) into `backend/native/ampr-ng/`, not tracked in git, shipped with the app and copied into a game's `fakelib/` by a zstd or LZ4 job; LICENSE beside it as `LICENSE.ampr-emu-ng`. The source archive of that commit goes next to each PS5 UltraPack release. The zstd pack writer and reader in `backend/zstd_packs.py` are this project's own code, written from ampr-emu-ng's `docs/zstd-format.md` and ps5-dump-forge's `docs/zstd.md`; no code was copied. |
 | **OpenSSL** 3.5.9 | [openssl/openssl](https://github.com/openssl/openssl) | **Apache-2.0** | built by `BUILD_OPENSSL.sh` (pinned SHA-256) into `backend/native/libcrypto.3.dylib` and `libssl.3.dylib` for the fPKG tool on macOS; LICENSE beside them as `backend/native/LICENSE.OpenSSL` |
 | **make_fself** | Alex Free's [ps5-make-fself-recursive](https://github.com/alex-free/ps5-make-fself-recursive), which redistributes `make_fself.py` from the [ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk), originally by flatz | **BSD-3-Clause** | `backend/make_fself.py` (attribution in the file header) |
@@ -77,7 +77,7 @@ separate shared libraries inside the bundle.
   **liblzma** (xz) — 0BSD (older parts public domain); **zlib-ng** — zlib
   license; **libxcb** and **libXau** — MIT (X11 style).
 * **psutil** — BSD-3-Clause.
-* **lz4** (python-lz4, with the LZ4 library) — BSD-3-Clause (LZ4 itself BSD-2-Clause); used by the LZ4 asset packer.
+* **lz4** (python-lz4, with the LZ4 library) — BSD-3-Clause (LZ4 itself BSD-2-Clause); used by the LZ4 pack writer and reader.
 * **py7zr** — LGPL-2.1-or-later. With its helper packages: **pybcj**,
   **inflate64**, **pyppmd**, **multivolumefile** — LGPL-2.1-or-later;
   **backports.zstd** — PSF-2.0; **brotli** — MIT; **pycryptodomex** —
@@ -109,11 +109,11 @@ released under MIT, and copies of those stay under MIT. trongio's
 contributions came in under MIT, see `NOTICE`.
 
 The compiled app bundles MkPFS (GPL-3.0-or-later), LibProsperoPkg
-(GPL-3.0-or-later) and ampr_emu (GPL-3.0) and is distributed as a whole
+(GPL-3.0-or-later) and ampr-emu-ng (GPL-3.0-or-later) and is distributed as a whole
 under the GPL version 3. Source code required to reproduce it is present in
-this repository.
+this repository; ampr-emu-ng's source archive is attached to every release.
 
 The UnRAR license is not compatible with the GPL. `NOTICE` grants an
 additional permission to combine the code written for this project with
 UnRAR. That permission can only cover this project's own code; it does not
-change the licenses of MkPFS, LibProsperoPkg or ampr_emu.
+change the licenses of MkPFS, LibProsperoPkg or ampr-emu-ng.

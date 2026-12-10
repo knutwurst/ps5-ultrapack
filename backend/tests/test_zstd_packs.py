@@ -295,10 +295,9 @@ class PackAndRead(unittest.TestCase):
                 arc.compare_with(self.src)
 
     def test_ampr_index_reader(self):
-        sys.path.insert(0, str(BACKEND / "ampr_pack"))
-        import build_ampr_index
+        import ampr_index
         out = self.d / "ampr_emu.index"
-        self.assertEqual(build_ampr_index.build_index_local(self.src, out, False), 0)
+        self.assertGreater(ampr_index.build(self.src, out), 0)
         rows = Z.read_ampr_index(out.read_bytes())
         self.assertEqual(rows["/app0/data/a.bin"], 600_000)
         self.assertEqual(rows["/app0/Ü/ä b.dat"], 10_000)

@@ -67,12 +67,13 @@ def check(name, fn):
         rows.append((name, "?", "?", "error", str(e)[:80]))
 
 
-check("ampr_emu", lambda: add("ampr_emu (LZ4 runtime)", pin("FETCH_AMPR_EMU.sh", r"^VER=(\S+)"),
-                              gh_release("drakmor/ampr_emu")))
-check("ampr-emu-ng", lambda: add("ampr-emu-ng (zstd runtime)", pin("FETCH_AMPR_EMU.sh", r"^NG_VER=(\S+)"),
+check("ampr_emu", lambda: add("ampr_emu (LZ4 pack format reference)", "-", gh_release("drakmor/ampr_emu"),
+                              "check tools/ampr_pack*.py if the LZ4 pack format changed", newer=False))
+check("ampr-emu-ng", lambda: add("ampr-emu-ng (LZ4 and zstd runtime)", pin("FETCH_AMPR_EMU.sh", r"^NG_VER=(\S+)"),
                                  gh_release("quer3q/ampr-emu-ng")))
-check("ps5-dump-forge", lambda: add("ps5-dump-forge (zstd format reference)", "-", gh_release("quer3q/ps5-dump-forge"),
-                                    "check docs/zstd.md if the format changed", newer=False))
+check("ps5-dump-forge", lambda: add("ps5-dump-forge (zstd and LZ4 format reference)", "-",
+                                    gh_release("quer3q/ps5-dump-forge"),
+                                    "check docs/zstd.md and docs/LZ4.md if a format changed", newer=False))
 check("OpenSSL", lambda: add("OpenSSL 3.5 LTS", pin("BUILD_OPENSSL.sh", r"^VER=(\S+)"),
                              max((t["name"].replace("openssl-", "") for t in gh("repos/openssl/openssl/tags?per_page=100") or []
                                   if re.fullmatch(r"openssl-3\.5\.\d+", t["name"])), key=norm, default="?")))
