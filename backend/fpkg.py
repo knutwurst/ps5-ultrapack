@@ -219,6 +219,16 @@ def ue_chunks(source: Path, *, passcode: str = "0" * 32) -> dict:
     return json.loads(r.stdout)
 
 
+def playgo_own(source: Path, *, passcode: str = "0" * 32) -> dict:
+    """is the PlayGo set the game's own (a file map that fits the image)? {'own', 'why'}"""
+    r = subprocess.run([str(tool_path()), "playgo-own", str(source), "--passcode", passcode], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=600, **_NO_WINDOW)
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout or "").strip().splitlines()
+        raise RuntimeError(msg[-1] if msg else f"playgo-own failed (rc={r.returncode})")
+    return json.loads(r.stdout)
+
+
 def ps4_verify(pkg: Path, *, full: bool = False) -> dict:
     """a PS4 package's own checksums (LibOrbisPkg's validator); full=True also hashes the whole
     content image, which reads every byte of the package"""

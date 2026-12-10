@@ -648,6 +648,29 @@ def test_fakelib_keeps_its_header_on_rebuild(r: Runner):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def test_pfs_version_from_param(r: Runner):
+    src = r.work / "pfsver_src"; out = r.work / "pfsver_out"; x = r.work / "pfsver_x"
+    for d in (src, out, x):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    pj = src / "sce_sys" / "param.json"
+    pj.write_text(json.dumps({**json.loads(pj.read_text()), "contentVersion": "01.230.000"}))
+    (src / "sce_sys" / "pfs-version.dat").write_bytes(b"09.999.999")
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("pfsver.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            return
+        r.run_tool(["extract-inner", str(pkg), str(x)])
+        got = (x / "sce_sys" / "pfs-version.dat").read_bytes() if (x / "sce_sys" / "pfs-version.dat").is_file() else b""
+        r.check("pfsver.from-param", got == b"01.230.000", "pfs-version.dat comes from contentVersion, not the source file",
+                f"got {got!r}")
+    finally:
+        for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_completeness_against_the_original_list(r: Runner):
     # a dump against the file list of the package it came from (playgo-hash-table.dat): files missing
     # are counted, files that are not in it are named; a .pkg build logs the same
@@ -1340,6 +1363,90 @@ def test_rebuild_matches_first_build(r: Runner):
             same = len(pkgs) == 3 and pkgs[0].read_bytes() == pkgs[1].read_bytes() == pkgs[2].read_bytes()
             r.check(f"rebuild.same.{n}", same, f"{n} chunk(s): two rebuilds equal the first build byte for byte",
                     f"built {len(pkgs)}; sizes {[p.stat().st_size for p in pkgs]} {log[-300:]}")
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_playgo_own_set(r: Runner):
+    sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+    rule = lambda n: f'+CustomChunkMapping=(Pattern="game/content/paks/pakchunk{n}-ps5.pak",ChunkId={n},Type=Main)\n'
+    sys.path.insert(0, str(BACKEND))
+    import ps5_repair as _pr
+    made = []
+    pg_names = ("playgo-chunk.dat", "playgo-ficm.dat", "playgo-hash-table.dat")
+
+    def unpack(pkg: Path, tag: str) -> Path:
+        x = r.work / f"own_{tag}_x"; made.append(x)
+        shutil.rmtree(x, ignore_errors=True)
+        r.run_tool(["extract-inner", str(pkg), str(x)])
+        return x
+
+    def build(src: Path, tag: str, *extra: str) -> tuple[int, str, Path | None]:
+        rc, log, out = _ue_build(r, src, "--deterministic", *extra)
+        made.append(out.with_name(out.name + tag)); shutil.rmtree(made[-1], ignore_errors=True); out.rename(made[-1])
+        return rc, log, next(made[-1].glob("*.pkg"), None)
+
+    def chunks(x: Path) -> int:
+        d = (x / "sce_sys" / "playgo-chunk.dat").read_bytes() if (x / "sce_sys" / "playgo-chunk.dat").is_file() else b""
+        return struct.unpack_from("<H", d, 0x0A)[0] if len(d) > 0x10 else 0
+
+    try:
+        game = _ue_game(r, "own_game", sec + rule(1) + rule(2), {"pakchunk1-ps5.pak": 300, "pakchunk2-ps5.pak": 400})
+        made.append(game)
+        rc, log, a = build(game, "a")
+        if not r.check("own.official.build", rc == 0 and a is not None, "built", log[-300:]):
+            return
+        own_a = json.loads(r.run_tool(["playgo-own", str(a)])[1] or "{}")
+        rc, log, a2 = build(a, "a2")
+        r.check("own.official", own_a.get("own") is False and own_a.get("official") is True
+                and not _pr.playgo_generated(a) and a2 is not None
+                and a2.read_bytes() == a.read_bytes(),
+                "our official layout is not the game's own set and is laid out anew, byte for byte the same",
+                f"{own_a} rebuild={a2 is not None and a2.read_bytes() == a.read_bytes()}")
+
+        rc, log, lib = build(game, "lib", "--playgo-layout", "library", "--playgo-chunks", "1")
+        x1 = unpack(lib, "one") if lib else None
+        rc, log, p1 = build(x1, "one") if x1 else (1, "", None)
+        r.check("own.one-chunk-real-map", p1 is not None and chunks(unpack(p1, "one_b")) == 3
+                and "not the game's own" in log,
+                "a 1-chunk set with a real file map gets the 3 chunks the mapping needs", log[-300:])
+
+        if x1:
+            ht = bytearray((x1 / "sce_sys" / "playgo-hash-table.dat").read_bytes()[:56])
+            struct.pack_into("<I", ht, 12, 0); struct.pack_into("<I", ht, 36, 0)
+            (x1 / "sce_sys" / "playgo-hash-table.dat").write_bytes(bytes(ht))
+            (x1 / "sce_sys" / "playgo-ficm.dat").write_bytes(struct.pack("<IIII", 1, 0, 0x10, 0))
+        rc, log, p2 = build(x1, "empty") if x1 else (1, "", None)
+        r.check("own.empty-hash-table", p2 is not None and chunks(unpack(p2, "empty_b")) == 3 and "no file map" in log,
+                "a set with an empty hash table is laid out anew with the mapping's chunks", log[-300:])
+
+        rc, log, lib3 = build(game, "lib3", "--playgo-layout", "library", "--playgo-chunks", "3")
+        x3 = unpack(lib3, "three") if lib3 else None
+        rc, log, p3 = build(x3, "three") if x3 else (1, "", None)
+        r.check("own.library-three-chunks", p3 is not None and "every file in chunk 0" in log and a is not None
+                and (unpack(p3, "three_b") / "sce_sys" / "playgo-ficm.dat").read_bytes()
+                == (unpack(a, "three_a") / "sce_sys" / "playgo-ficm.dat").read_bytes(),
+                "a 3-chunk set with every file in chunk 0 is laid out anew in the official layout", log[-300:])
+
+        xa = unpack(a, "real")
+        f = bytearray((xa / "sce_sys" / "playgo-ficm.dat").read_bytes())
+        ids = [struct.unpack_from("<H", f, 16 + 2 * i)[0] for i in range((len(f) - 16) // 2)]
+        swap = {1: 2, 2: 1}
+        for i, v in enumerate(ids):
+            struct.pack_into("<H", f, 16 + 2 * i, swap.get(v, v))
+        (xa / "sce_sys" / "playgo-ficm.dat").write_bytes(bytes(f))
+        rc, log, p4 = build(xa, "real")
+        x4 = unpack(p4, "real_b") if p4 else None
+        r.check("own.real-set-kept", p4 is not None and x4 is not None and (x4 / "sce_sys" / "playgo-ficm.dat").read_bytes() == bytes(f)
+                and "the game's own PlayGo set" in log and not _pr.playgo_generated(p4),
+                "a real set with its own assignment is kept", log[-300:])
+
+        xb = unpack(a, "stale")
+        (xb / "extra.bin").write_bytes(os.urandom(1000))
+        rc, log, p5 = build(xb, "stale")
+        r.check("own.stale-file-list", p5 is not None and "no file map for this image" in log and chunks(unpack(p5, "stale_b")) == 3,
+                "a set whose file list no longer fits the image is laid out anew", log[-300:])
     finally:
         for d in made:
             shutil.rmtree(d, ignore_errors=True)
@@ -2816,20 +2923,14 @@ def test_publishing_rules(r: Runner):
             "package: icon0.png 512x512 8-bit RGB non-interlaced, icon0.dds 512x512 BC7",
             f"icon0.png IHDR {ic[16:29].hex()} icon0.dds {dd[12:20].hex()}")
 
-    pg = x / "sce_sys" / "playgo-chunk.dat"
-    if pg.is_file():
-        pg.write_bytes(pg.read_bytes().replace(b"Chunk #0", b"Level #0"))
     rc, log, _ = build(x, "rules_pg_same")
-    r.check("rules.playgo.own-labels-not-generated", rc == 0 and "generated by an earlier build" not in log,
-            "a set with the game's own labels is not taken for a generated one",
-            "\n".join(l for l in log.splitlines() if "[playgo]" in l) or log[-300:])
-    r.check("rules.playgo.matching-set-kept", rc == 0 and "[playgo] prepared set matches the packed files" in log,
-            "a set that describes the packed files is kept",
+    r.check("rules.playgo.one-chunk-made-anew", rc == 0 and "puts every file in chunk 0" in log,
+            "a 1-chunk set with every file in chunk 0 is laid out anew, so a rebuild equals the first build",
             "\n".join(l for l in log.splitlines() if "[playgo]" in l) or log[-300:])
     (x / "extra-data.bin").write_bytes(b"x" * 100)
     rc, log, _ = build(x, "rules_pg_changed")
     r.check("rules.playgo.stale-set-regenerated",
-            rc == 0 and "[playgo] prepared set does not match the packed files (1 packed file(s) missing from its hash table" in log,
+            rc == 0 and "1 packed file(s) missing from its hash table" in log,
             "a set made for another tree is regenerated",
             "\n".join(l for l in log.splitlines() if "[playgo]" in l) or log[-300:])
 
@@ -2975,6 +3076,8 @@ def main():
         ("unpackable names refused",        test_unpackable_names),
         ("header and tail damage",          test_header_and_tail_damage),
         ("fakelib header on rebuild",       test_fakelib_keeps_its_header_on_rebuild),
+        ("pfs-version.dat from param.json", test_pfs_version_from_param),
+        ("playgo own set",                  test_playgo_own_set),
         ("rebuild matches first build",     test_rebuild_matches_first_build),
         ("extract-outer default",            test_extract_outer_default),
         ("non-ASCII names round trip",      test_non_ascii_names),

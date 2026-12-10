@@ -528,14 +528,19 @@ def playgo_info(pkg, entries, td: Path) -> dict:
     hasht = _pkg_member(pkg, "sce_sys/playgo-hash-table.dat", entries, td) if pg else None
     return {"chunks": playgo_chunk_count(pg), "need": need, "why": ue.get("why", ""),
             "mappings": (ue.get("mappings") or [])[:5], "empty": paks["empty"],
-            "generated": playgo_generated(pg), "no_extent": playgo_chunks_without_extent(pg),
+            "generated": playgo_generated(pkg) if pg else True, "no_extent": playgo_chunks_without_extent(pg),
             "assigned": bool(ficm) and any(ficm[0x10:]),
             "rules": playgo_format_rules(pg, ficm, hasht) if pg else None}
 
 
-def playgo_generated(data: bytes | None) -> bool:
-    """a set a builder made up (LibProsperoPkg and the GP5 kits label chunks "Chunk #N"), not the game's own"""
-    return bool(data) and b"Chunk #0" in data
+def playgo_generated(pkg) -> bool:
+    """made up by a packer: neither the game's own set nor the official layout of its chunk mapping (the tool
+    decides, with the rule the build uses)"""
+    try:
+        r = fpkg.playgo_own(Path(pkg))
+        return not (r.get("own") or r.get("official"))
+    except Exception:
+        return True
 
 
 def _bytes_or_none(n) -> str:

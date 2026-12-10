@@ -377,8 +377,6 @@ class PlayGoChunks(unittest.TestCase):
         self.assertEqual(row({"chunks": 34, "need": 34, "no_extent": [32, 33]})["fix"], r.FIX_PLAYGO)
         self.assertEqual(row({"chunks": 34, "need": 32, "no_extent": [32, 33]})["level"], "pass")
         self.assertEqual(row({"chunks": 34, "need": 34, "no_extent": [33], "generated": False})["level"], "pass")
-        self.assertTrue(r.playgo_generated(b"plgx" + bytes(60) + b"Chunk #0\0Chunk #1"))
-        self.assertFalse(r.playgo_generated(b"plgx" + bytes(60) + b"main\0lang_en"))
         v = r.verdict({"ident": {"content_type": 32}, "playgo": {"chunks": 1, "need": 3}})
         self.assertEqual(v["state"], "rebuild")
         self.assertFalse([x for x in r.findings({}) if x["check"] == "playgo.chunks"])
