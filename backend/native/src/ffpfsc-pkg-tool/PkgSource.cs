@@ -75,7 +75,10 @@ internal sealed class PkgSource : IDisposable
                 if (FsJunk.PathHasJunk(rel)) continue;
                 var dst = Target(rel);
                 Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                if (WriteOut(rel, f))
+                bool writeOut;
+                try { writeOut = WriteOut(rel, f); }
+                catch (InvalidDataException ex) { throw new InvalidDataException($"{rel}: {ex.Message}", ex); }
+                if (writeOut)
                 {
                     using var o = new FileStream(dst, FileMode.CreateNew, FileAccess.Write);
                     _img.CopyFile(f, o);
@@ -114,7 +117,7 @@ internal sealed class PkgSource : IDisposable
             throw;
         }
         SourceHooks.Length = path => StandIn(path, out var s) ? s.size : -1;
-        SourceHooks.Open = path => StandIn(path, out var s) ? new SpanStream(this, s.offset, s.size) : null;
+        SourceHooks.Open = path => StandIn(path, out var s) ? new SpanStream(this, s.offset, s.size, Path.GetRelativePath(Root, path!).Replace('\\', '/')) : null;
         if (_reuse) SourceHooks.ReuseBlock = Reuse;
     }
 
@@ -288,7 +291,9 @@ internal sealed class PkgSource : IDisposable
         long _pos;
         readonly Dictionary<int, byte[]> _window = new();
 
-        public SpanStream(PkgSource src, long offset, long size) { _src = src; _base = offset; _len = size; }
+        readonly string _name;
+
+        public SpanStream(PkgSource src, long offset, long size, string name) { _src = src; _base = offset; _len = size; _name = name; }
         public override bool CanRead => true;
         public override bool CanSeek => true;
         public override bool CanWrite => false;
@@ -312,6 +317,12 @@ internal sealed class PkgSource : IDisposable
         }
 
         public override int Read(byte[] buffer, int offset, int count)
+        {
+            try { return ReadCore(buffer, offset, count); }
+            catch (InvalidDataException ex) { throw new InvalidDataException($"{_name}: {ex.Message}", ex); }
+        }
+
+        int ReadCore(byte[] buffer, int offset, int count)
         {
             int done = 0;
             while (count > 0 && _pos < _len)

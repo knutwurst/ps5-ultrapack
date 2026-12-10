@@ -125,6 +125,8 @@ public static class ProsperoPackageArchive
 
 		private readonly XtsBlockTransform? transform;
 
+		private readonly ProsperoOuterBlockVerifier? verifier;
+
 		private ulong[]? dataSectors;
 
 		private int cachedBlockIndex = -1;
@@ -154,8 +156,9 @@ public static class ProsperoPackageArchive
 			}
 		}
 
-		public DecryptedOuterPfsReadStream(Stream input, long offset, long length, ProsperoOuterBlockKind[]? blockKinds, byte[]? tweakKey, byte[]? dataKey, CancellationToken cancellationToken)
+		public DecryptedOuterPfsReadStream(Stream input, long offset, long length, ProsperoOuterBlockKind[]? blockKinds, byte[]? tweakKey, byte[]? dataKey, CancellationToken cancellationToken, ProsperoOuterBlockVerifier? verifier = null)
 		{
+			this.verifier = verifier;
 			this.input = input;
 			this.offset = offset;
 			Length = length;
@@ -324,6 +327,7 @@ public static class ProsperoPackageArchive
 						ulong sectorNum = ((prosperoOuterBlockKind == ProsperoOuterBlockKind.Data && dataSectors != null && dataSectors[blockIndex] != ulong.MaxValue) ? dataSectors[blockIndex] : ProsperoOuterPfsSignature.BlockSector(blockIndex, prosperoOuterBlockKind == ProsperoOuterBlockKind.Signed));
 						transform.CryptSector(block, sectorNum);
 					}
+					verifier?.Check(blockIndex, block);
 					cachedBlockIndex = blockIndex;
 				}
 			}
@@ -1122,13 +1126,20 @@ public static class ProsperoPackageArchive
 			Directory.CreateDirectory(Path.GetDirectoryName(item.TargetPath));
 			PfsReader.File file = session.Files[item.FullName];
 			long lastReported = 0L;
-			file.Save(item.TargetPath, decompressFiles, cancellationToken, (long done, long _) =>
+			try
 			{
-				long value = done - lastReported;
-				lastReported = done;
-				long completed = Interlocked.Add(ref completedBytes, value);
-				extractionProgress.Report(completed, totalBytes);
-			});
+				file.Save(item.TargetPath, decompressFiles, cancellationToken, (long done, long _) =>
+				{
+					long value = done - lastReported;
+					lastReported = done;
+					long completed = Interlocked.Add(ref completedBytes, value);
+					extractionProgress.Report(completed, totalBytes);
+				});
+			}
+			catch (InvalidDataException ex)
+			{
+				throw new InvalidDataException(item.RelativePath + ": " + ex.Message, ex);
+			}
 			fileExtracted?.Invoke(item.RelativePath);
 		}
 	}
@@ -1995,7 +2006,7 @@ public static class ProsperoPackageArchive
 	private static Stream OpenLogicalInnerPfs(Stream input, ProsperoPkg package, ProsperoPackageMap map, string passcode, CancellationToken cancellationToken, out ProsperoNapsPlan plan)
 	{
 		plan = null;
-		Stream stream = OpenDecryptedOuterPfs(input, package, map, passcode, cancellationToken);
+		Stream stream = OpenDecryptedOuterPfs(input, package, map, passcode, cancellationToken, verify: true);
 		IMemoryReader memoryReader = null;
 		Stream stream2 = null;
 		try
@@ -2021,7 +2032,7 @@ public static class ProsperoPackageArchive
 		}
 	}
 
-	private static Stream OpenDecryptedOuterPfs(Stream input, ProsperoPkg package, ProsperoPackageMap map, string passcode, CancellationToken cancellationToken)
+	private static Stream OpenDecryptedOuterPfs(Stream input, ProsperoPkg package, ProsperoPackageMap map, string passcode, CancellationToken cancellationToken, bool verify = false)
 	{
 		if (!input.CanRead || !input.CanSeek)
 		{
@@ -2054,16 +2065,23 @@ public static class ProsperoPackageArchive
 		PfsMode pfsMode = (PfsMode)BinaryPrimitives.ReadUInt16LittleEndian(array.AsSpan(28, 2));
 		PfsMode pfsMode2 = PfsMode.Signed | PfsMode.Encrypted | PfsMode.UnknownFlagAlwaysSet;
 		byte[] array3 = array.AsSpan(880, 16).ToArray();
+		ProsperoOuterBlockVerifier verifier = null;
+		if (verify)
+		{
+			ProsperoPkgEntry digestEntry = package.Entries.FirstOrDefault((ProsperoPkgEntry candidate) => candidate.RawId == 1034);
+			byte[] imageDigests = (digestEntry == null) ? null : ReadCntEntryData(input, prosperoPkgHeader, checked((long)fih.EmbeddedCntOffset), digestEntry, passcode, package.Entries.Any((ProsperoPkgEntry candidate) => candidate.RawId == 16 && candidate.DataSize >= 2944));
+			verifier = ProsperoOuterBlockVerifier.Create(imageDigests, package, map, passcode, array);
+		}
 		if (pfsMode == pfsMode2 && array3.AsSpan().SequenceEqual(ProsperoOuterPfsBuilder.PlaintextNoAuthSeedMarker))
 		{
-			return new DecryptedOuterPfsReadStream(input, map.OuterPfsOffset, map.OuterPfsSize, null, null, null, cancellationToken);
+			return new DecryptedOuterPfsReadStream(input, map.OuterPfsOffset, map.OuterPfsSize, null, null, null, cancellationToken, verifier);
 		}
 		if (pfsMode != pfsMode2)
 		{
 			throw new InvalidDataException($"Unsupported outer PFS mode 0x{(ushort)pfsMode:X4}; expected 0x000D.");
 		}
 		var (tweakKey, dataKey) = ProsperoPfsKeys.DeriveImageEncryptionKeys(ProsperoPfsKeys.DeriveEkpfs(prosperoPkgHeader.ContentId, passcode), array3);
-		return new DecryptedOuterPfsReadStream(input, map.OuterPfsOffset, map.OuterPfsSize, InferBlockKinds(fih, blocks, outerSuperblockIndex), tweakKey, dataKey, cancellationToken);
+		return new DecryptedOuterPfsReadStream(input, map.OuterPfsOffset, map.OuterPfsSize, InferBlockKinds(fih, blocks, outerSuperblockIndex), tweakKey, dataKey, cancellationToken, verifier);
 	}
 
 	private static void DecryptOuterPfs(Stream input, Stream output, ProsperoPkg package, ProsperoPackageMap map, string passcode, CancellationToken cancellationToken = default(CancellationToken), Action<int>? progress = null)

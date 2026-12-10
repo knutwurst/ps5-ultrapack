@@ -37,7 +37,7 @@ internal sealed class InnerImage : IDisposable
     public ProsperoNapsPlan Plan => _plan;
     readonly object _storedGate = new();
 
-    public InnerImage(string packagePath, string passcode, int cacheBlockSize = 1 << 20, int cacheBlocks = 32)
+    public InnerImage(string packagePath, string passcode, int cacheBlockSize = 1 << 20, int cacheBlocks = 32, bool verifyBlocks = true)
     {
         PackagePath = packagePath;
         _fs = File.OpenRead(packagePath);
@@ -85,6 +85,9 @@ internal sealed class InnerImage : IDisposable
                 _outerReader = new ProsperoOuterPfsDecryptReader(_fs, map.OuterPfsSize, tweakKey, dataKey, kinds,
                                                                  OuterBlockSize, map.OuterPfsOffset);
             }
+            // every outer block is checked against imagedigs.dat the first time it is read
+            if (verifyBlocks && ProsperoOuterBlockVerifier.Open(packagePath, passcode) is { } verifier)
+                _outerReader = new VerifiedOuterReader(_outerReader, verifier, map.OuterPfsSize);
 
             PfsReader outer;
             try
@@ -178,6 +181,12 @@ internal sealed class InnerImage : IDisposable
 
     // contiguous plain files go through DecompressRange in 32 MiB chunks, never all in RAM
     public void CopyFile(PfsReader.File file, Stream dest, Action<long>? progress = null, int chunkSize = 32 << 20)
+    {
+        try { CopyFileCore(file, dest, progress, chunkSize); }
+        catch (InvalidDataException ex) { throw new InvalidDataException($"{RelativePath(file)}: {ex.Message}", ex); }
+    }
+
+    void CopyFileCore(PfsReader.File file, Stream dest, Action<long>? progress, int chunkSize)
     {
         bool compressed = file.flags.HasFlag(InodeFlags.compressed);
         if (compressed || file.blocks != null)
@@ -426,4 +435,46 @@ internal sealed class NapsBlockReader : IMemoryReader
     }
 
     public void Dispose() { _map.Clear(); _lru.Clear(); }
+}
+
+// reads whole outer blocks, checks each against the package's block checksums once, then hands out the bytes
+sealed class VerifiedOuterReader : IMemoryReader
+{
+    readonly IMemoryReader _inner;
+    readonly ProsperoOuterBlockVerifier _verifier;
+    readonly long _size;
+    readonly object _gate = new();
+    byte[] _buf = Array.Empty<byte>();
+
+    public VerifiedOuterReader(IMemoryReader inner, ProsperoOuterBlockVerifier verifier, long size)
+    {
+        _inner = inner; _verifier = verifier; _size = size;
+    }
+
+    public void Read(long pos, byte[] buf, int offset, int count)
+    {
+        if (count <= 0) return;
+        const int B = InnerImage.OuterBlockSize;
+        long first = pos / B, last = (pos + count - 1) / B;
+        long start = first * B, end = Math.Min((last + 1) * B, _size);
+        if (end < pos + count) throw new InvalidDataException("read past the end of the outer image");
+        int len = checked((int)(end - start));
+        lock (_gate)
+        {
+            bool done = true;
+            for (long b = first; b <= last && done; b++) done = _verifier.IsChecked((int)b);
+            if (done)
+            {
+                _inner.Read(pos, buf, offset, count);
+                return;
+            }
+            if (_buf.Length < len) _buf = new byte[len];
+            _inner.Read(start, _buf, 0, len);
+            for (long b = first; b <= last; b++)
+                _verifier.Check((int)b, _buf.AsSpan((int)((b - first) * B), B));
+            Buffer.BlockCopy(_buf, (int)(pos - start), buf, offset, count);
+        }
+    }
+
+    public void Dispose() => _inner.Dispose();
 }

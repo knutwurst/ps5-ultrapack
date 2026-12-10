@@ -67,8 +67,9 @@ internal static partial class Program
                 _ => Bad("unknown command: " + args[0]),
             };
         }
-        catch (Exception ex)
+        catch (Exception caught)
         {
+            var ex = caught is AggregateException { InnerExceptions.Count: 1 } agg ? agg.InnerExceptions[0] : caught;
             Console.Error.WriteLine("[error] " + ex.GetType().Name + ": " + ex.Message);
             if (Environment.GetEnvironmentVariable("PKG_TOOL_TRACE") == "1")
                 Console.Error.WriteLine(ex.StackTrace);
@@ -353,6 +354,12 @@ internal static partial class Program
     static Dictionary<string, string> LiftCntSceSys(string pkg, string passcode, string tmpDir, List<string> errors)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        // the entries are checked against the digests the header records before any of them is handed out
+        ProsperoCntIntegrityResult? integ = null;
+        try { integ = ProsperoPackageArchive.VerifyCntEntryDigests(pkg, passcode, default, null); }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException) { }
+        if (integ is { Mismatches.Count: > 0 })
+            throw new InvalidDataException($"{string.Join(", ", integ.Mismatches.Select(m => m.Name).Take(5))}: the package's CNT entries do not match the digests its header records; the package is damaged");
         try
         {
             Directory.CreateDirectory(tmpDir);

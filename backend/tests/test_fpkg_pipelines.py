@@ -1405,6 +1405,64 @@ def test_non_ascii_names(r: Runner):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def test_damaged_blocks_refused(r: Runner):
+    # a flipped bit in a data block: every read path checks the block against imagedigs.dat and stops, so a
+    # damaged package can neither be unpacked silently nor rebuilt into a clean-looking new one
+    src = r.work / "damage_src"; out = r.work / "damage_out"
+    for d in (src, out):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    (src / "data").mkdir()
+    (src / "data" / "rand.bin").write_bytes(os.urandom(3 << 20))
+    made = [src, out]
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099"]
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), *ids, "--mode", "kraken", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("damage.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            return
+        bad = out / "damaged.pkg"
+        data = bytearray(pkg.read_bytes())
+        data[0x10000 + 0x100000 + 0x1234] ^= 0x08
+        bad.write_bytes(bytes(data))
+        rc, vb = r.run_tool(["verify-blocks", str(bad)])
+        r.check("damage.verify-blocks", rc != 0 and '"bad":1' in vb, "verify-blocks finds the block", vb[-200:])
+        msg = "does not match its checksum"
+        x = r.work / "damage_x"; made.append(x)
+        rc, log = r.run_tool(["extract-inner", str(bad), str(x)])
+        r.check("damage.extract", rc != 0 and msg in log, "a full extract stops at the damaged block", log[-300:])
+        mf = r.work / "damage_members.txt"; mf.write_text("data/rand.bin\n", encoding="utf-8")
+        x2 = r.work / "damage_x2"; made.append(x2)
+        rc, log = r.run_tool(["extract-inner", str(bad), str(x2), "--members", str(mf)])
+        r.check("damage.extract-members", rc != 0 and msg in log, "extracting the file stops", log[-300:])
+        # a damaged CNT entry (sce_sys/icon0.dds) is refused too, naming the entry
+        rc, info = r.run_tool(["inspect", str(pkg), "--json"])
+        doc = json.loads(info) if rc == 0 else {}
+        cnt = doc.get("fih", {}).get("embedded_cnt_off", 0)
+        icon_id = next((e["id"] for e in doc.get("entries", []) if e.get("name") == "icon0.dds"), None)
+        cnt_bad = out / "cnt_damaged.pkg"
+        d2 = bytearray(pkg.read_bytes())
+        count, table = struct.unpack_from(">I", d2, cnt + 0x10)[0], struct.unpack_from(">I", d2, cnt + 0x18)[0]
+        for k in range(count):
+            eid, _, _, _, off, size = struct.unpack_from(">6I", d2, cnt + table + 32 * k)
+            if icon_id is not None and eid == int(str(icon_id), 0) if isinstance(icon_id, str) else eid == icon_id:
+                d2[cnt + off + size // 2] ^= 0x10
+                break
+        cnt_bad.write_bytes(bytes(d2))
+        x3 = r.work / "damage_x3"; made.append(x3)
+        rc, log = r.run_tool(["extract-inner", str(cnt_bad), str(x3)])
+        r.check("damage.cnt-entry", rc != 0 and "icon0.dds" in log and "do not match the digests" in log,
+                "a damaged CNT entry stops the extract, named", log[-300:])
+        for label, extra in (("reuse", []), ("no-reuse", ["--no-block-reuse"]), ("deterministic", ["--deterministic"])):
+            o = r.work / f"damage_rb_{label}"; shutil.rmtree(o, ignore_errors=True); o.mkdir(); made.append(o)
+            rc, log = r.run_tool(["build", str(bad), str(o), *ids, "--mode", "kraken", *extra])
+            r.check(f"damage.rebuild-{label}", rc != 0 and msg in log and not any(o.glob("*.pkg")),
+                    "a rebuild from the damaged package stops, no package", log[-300:])
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_unreal_tiny_chunks(r: Runner):
     # small files of several chunks inside one 64 KiB block: the 64 KiB rounding gives every such chunk change a
     # range that lies inside its neighbours; the build's own check and Verify PKGs must accept that layout
@@ -2709,6 +2767,7 @@ def main():
         ("unreal layout guards",            test_unreal_layout_guards),
         ("unpackable names refused",        test_unpackable_names),
         ("non-ASCII names round trip",      test_non_ascii_names),
+        ("damaged blocks refused",          test_damaged_blocks_refused),
         ("unreal tiny chunks",              test_unreal_tiny_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),
