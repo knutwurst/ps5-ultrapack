@@ -125,6 +125,18 @@ using (var asm = AssemblyDefinition.ReadAssembly(dll, new ReaderParameters { Rea
     if (p11 < 0) return 3;
     applied++;
 
+    // patch 12: up to 1000 PlayGo chunks (the format's limit) instead of 255, and with more chunks than
+    // languages every generated chunk still gets an extent; an Unreal game can map paks to chunk 500 and more
+    int p12 = PatchChunkLimit(asm.MainModule);
+    if (p12 < 0) return 3;
+    applied++;
+
+    // patch 13: a PlayGo hook; the tool can write playgo-chunk.dat, ficm and hash table itself from the finished
+    // inner image (every file in its own chunk, the official layout), with no hook set nothing changes
+    int p13 = PatchPlayGoHook(asm.MainModule);
+    if (p13 < 0) return 3;
+    applied++;
+
     asm.Write();
 }
 Console.WriteLine($"OK: {applied} patch(es) applied to {dll}  (backup: {orig})");
@@ -638,3 +650,181 @@ static int PatchLanguageChunkMasks(ModuleDefinition module)
     Console.WriteLine("[11] generated PlayGo chunks keep every language of the package");
     return 0;
 }
+
+static int PatchChunkLimit(ModuleDefinition module)
+{
+    const int Old = 255, New = 1000;
+    var pg = module.GetType("LibProsperoPkg.PlayGo.ProsperoPlayGo");
+    if (pg == null) { Console.Error.WriteLine("[12] FAILED: ProsperoPlayGo not found"); return -1; }
+    bool done = false;
+    // range checks on the chunk count: (x < 1 || x > 255) in the methods a generated or read-back set goes through
+    foreach (var name in new[] { "BuildLanguageChunkLayout", "BuildMultiChunkDat", "ReadSourceCounts", "ReadChunkCounts" })
+    {
+        var m = pg.Methods.FirstOrDefault(x => x.Name == name && x.HasBody);
+        if (m == null) { Console.Error.WriteLine($"[12] FAILED: ProsperoPlayGo.{name} not found"); return -1; }
+        var hits = m.Body.Instructions.Where(x => x.OpCode == OpCodes.Ldc_I4 && (int)x.Operand == Old).ToList();
+        if (hits.Count == 0 && m.Body.Instructions.Any(x => x.OpCode == OpCodes.Ldc_I4 && (int)x.Operand == New)) { done = true; continue; }
+        if (hits.Count != 1) { Console.Error.WriteLine($"[12] FAILED: expected one {Old} in {name}, found {hits.Count}"); return -1; }
+        hits[0].Operand = New;
+        foreach (var s in m.Body.Instructions.Where(x => x.OpCode == OpCodes.Ldstr && ((string)x.Operand).Contains("1..255")))
+            s.Operand = ((string)s.Operand).Replace("1..255", "1..1000");
+    }
+    // the builders' option check: the 255 right before "PlayGo chunk count must be in the range 1..255."
+    foreach (var typeName in new[] { "LibProsperoPkg.PKG.ProsperoPkgBuilder", "LibProsperoPkg.ProsperoPackageBuilder" })
+    {
+        var t = module.GetType(typeName);
+        if (t == null) { Console.Error.WriteLine($"[12] FAILED: {typeName} not found"); return -1; }
+        int found = 0;
+        foreach (var m in t.Methods.Where(x => x.HasBody))
+        {
+            var il = m.Body.Instructions;
+            for (int i = 0; i < il.Count; i++)
+            {
+                if (il[i].OpCode != OpCodes.Ldstr || !((string)il[i].Operand).StartsWith("PlayGo chunk count must be in the range 1..")) continue;
+                found++;
+                if (((string)il[i].Operand).Contains("1..1000")) { done = true; continue; }
+                var lim = Enumerable.Range(Math.Max(0, i - 12), i - Math.Max(0, i - 12)).Reverse()
+                    .Select(j => il[j]).FirstOrDefault(x => x.OpCode == OpCodes.Ldc_I4 && (int)x.Operand == Old);
+                if (lim == null) { Console.Error.WriteLine($"[12] FAILED: no {Old} before the chunk count message in {typeName}.{m.Name}"); return -1; }
+                lim.Operand = New;
+                il[i].Operand = ((string)il[i].Operand).Replace("1..255", "1..1000");
+            }
+        }
+        if (found != 1) { Console.Error.WriteLine($"[12] FAILED: expected one chunk count check in {typeName}, found {found}"); return -1; }
+    }
+    // BuildLanguageChunkLayout: extra chunks = Math.Min(languages.Length, chunkCount - 1); with more chunks than
+    // languages the rest had no extent at all. Now every chunk gets one: Math.Min(int.MaxValue, chunkCount - 1)
+    var layout = pg.Methods.First(x => x.Name == "BuildLanguageChunkLayout" && x.HasBody);
+    var lil = layout.Body.Instructions;
+    var mins = Enumerable.Range(0, lil.Count).Where(i => lil[i].OpCode == OpCodes.Call && lil[i].Operand is MethodReference mr
+        && mr.Name == "Min" && mr.DeclaringType.FullName == "System.Math" && mr.Parameters.Count == 2
+        && mr.Parameters[0].ParameterType.FullName == "System.Int32").ToList();
+    if (mins.Count != 1) { Console.Error.WriteLine($"[12] FAILED: expected one Math.Min(int, int) in BuildLanguageChunkLayout, found {mins.Count}"); return -1; }
+    int c = mins[0];
+    // ... ldloc languages; ldlen; conv.i4; ldarg chunkCount; ldc.i4.1; sub; call Min
+    if (c >= 6 && lil[c - 6].OpCode == OpCodes.Ldc_I4 && (int)lil[c - 6].Operand == int.MaxValue) done = true;
+    else
+    {
+        if (c < 6 || lil[c - 5].OpCode != OpCodes.Ldlen || lil[c - 4].OpCode != OpCodes.Conv_I4 || lil[c - 1].OpCode != OpCodes.Sub)
+        { Console.Error.WriteLine("[12] FAILED: BuildLanguageChunkLayout's Math.Min(languages.Length, chunkCount - 1) has another shape"); return -1; }
+        lil[c - 6].OpCode = OpCodes.Ldc_I4; lil[c - 6].Operand = int.MaxValue;
+        lil[c - 5].OpCode = OpCodes.Nop; lil[c - 5].Operand = null;
+        lil[c - 4].OpCode = OpCodes.Nop; lil[c - 4].Operand = null;
+    }
+    Console.WriteLine(done ? "[12] chunk limit already 1000, every generated chunk already gets an extent"
+                           : "[12] up to 1000 PlayGo chunks; every generated chunk gets an extent");
+    return done ? 1 : 0;
+}
+
+static int PatchPlayGoHook(ModuleDefinition module)
+{
+    var hooks = module.GetType("LibProsperoPkg.Util.SourceHooks");
+    var builder = module.GetType("LibProsperoPkg.PKG.ProsperoPkgBuilder");
+    if (hooks == null || builder == null) { Console.Error.WriteLine("[13] FAILED: SourceHooks (patch 6) or ProsperoPkgBuilder not found"); return -1; }
+    if (hooks.Fields.Any(f => f.Name == "PlayGo")) { Console.WriteLine("[13] PlayGo hook already in place"); return 1; }
+    var ts = module.TypeSystem;
+    var func2 = FindTypeRef(module, "System.Func`2");
+    var funcObj = new GenericInstanceType(func2); funcObj.GenericArguments.Add(ts.Object); funcObj.GenericArguments.Add(ts.Object);
+    var invoke = new MethodReference("Invoke", func2.GenericParameters[1], funcObj) { HasThis = true };
+    invoke.Parameters.Add(new ParameterDefinition(func2.GenericParameters[0]));
+    // public static Func<object, object> PlayGo: called with object[] { "capture", inner, innerOffset, imageSize }
+    // after the outer PFS is built, and with object[] { "apply", entries } on the five PlayGo entries
+    var field = new FieldDefinition("PlayGo", FieldAttributes.Public | FieldAttributes.Static, funcObj);
+    hooks.Fields.Add(field);
+
+    MethodDefinition Caller(string name, params (string Name, TypeReference Type)[] args)
+    {
+        var m = new MethodDefinition(name, MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig, ts.Void);
+        foreach (var (n, t) in args) m.Parameters.Add(new ParameterDefinition(n, ParameterAttributes.None, t));
+        var il = m.Body.GetILProcessor();
+        var end = il.Create(OpCodes.Ret);
+        il.Append(il.Create(OpCodes.Ldsfld, field));
+        il.Append(il.Create(OpCodes.Brfalse, end));
+        il.Append(il.Create(OpCodes.Ldsfld, field));
+        il.Append(il.Create(OpCodes.Ldc_I4, args.Length + 1));
+        il.Append(il.Create(OpCodes.Newarr, ts.Object));
+        il.Append(il.Create(OpCodes.Dup)); il.Append(il.Create(OpCodes.Ldc_I4_0));
+        il.Append(il.Create(OpCodes.Ldstr, name == "CapturePlayGo" ? "capture" : "apply"));
+        il.Append(il.Create(OpCodes.Stelem_Ref));
+        for (int i = 0; i < args.Length; i++)
+        {
+            il.Append(il.Create(OpCodes.Dup)); il.Append(il.Create(OpCodes.Ldc_I4, i + 1));
+            il.Append(il.Create(OpCodes.Ldarg, m.Parameters[i]));
+            if (args[i].Type.IsValueType) il.Append(il.Create(OpCodes.Box, args[i].Type));
+            il.Append(il.Create(OpCodes.Stelem_Ref));
+        }
+        il.Append(il.Create(OpCodes.Callvirt, invoke));
+        il.Append(il.Create(OpCodes.Pop));
+        il.Append(end);
+        hooks.Methods.Add(m);
+        return m;
+    }
+    var capture = Caller("CapturePlayGo", ("inner", ts.Object), ("innerOffset", ts.UInt64), ("imageSize", ts.UInt64));
+    var apply = Caller("ApplyPlayGo", ("entries", ts.Object));
+
+    // a) the build method: after "mapped = SourceLayout == null ? null : BuildMappedExtents(inner, afid, offset, size)"
+    //    call CapturePlayGo(inner, offset, size), with the same argument code
+    var calls = builder.Methods.Where(m => m.HasBody).SelectMany(m => m.Body.Instructions
+        .Where(x => x.OpCode == OpCodes.Call && x.Operand is MethodReference mr && mr.Name == "BuildMappedExtents")
+        .Select(x => (m, x))).ToList();
+    if (calls.Count != 1) { Console.Error.WriteLine($"[13] FAILED: expected one BuildMappedExtents call, found {calls.Count}"); return -1; }
+    var (bm, call) = calls[0];
+    var bil = bm.Body.Instructions;
+    int c = bil.IndexOf(call);
+    bool IsLdloc(Instruction x) => x.OpCode.Code is Code.Ldloc or Code.Ldloc_S or Code.Ldloc_0 or Code.Ldloc_1 or Code.Ldloc_2 or Code.Ldloc_3;
+    var size = bil[c - 1];
+    int afid = Enumerable.Range(c - 20, 19).LastOrDefault(i => i > 0 && IsLdloc(bil[i]) && LocalOf2(bm.Body, bil[i]) is VariableDefinition v
+                                                           && v.VariableType.FullName.StartsWith("System.Collections.Generic.Dictionary`2<System.UInt32,System.Byte>"), -1);
+    if (!IsLdloc(size) || afid < 1 || !IsLdloc(bil[afid - 1]))
+    { Console.Error.WriteLine("[13] FAILED: BuildMappedExtents' arguments have another shape"); return -1; }
+    var inner = bil[afid - 1];
+    var offset = bil.Skip(afid + 1).Take(c - 1 - (afid + 1)).ToList();
+    // ternary: call; br merge; ldnull; merge: stloc
+    var store = bil[c + 1].OpCode.Code is Code.Br or Code.Br_S && bil[c + 2].OpCode == OpCodes.Ldnull
+                && bil[c + 1].Operand == bil[c + 3] ? bil[c + 3] : bil[c + 1];
+    if (!(store.OpCode.Code is Code.Stloc or Code.Stloc_S or Code.Stloc_0 or Code.Stloc_1 or Code.Stloc_2 or Code.Stloc_3))
+    { Console.Error.WriteLine("[13] FAILED: BuildMappedExtents' result is not stored right away: " + string.Join(" | ", bil.Skip(c - 3).Take(7))); return -1; }
+    var bp = bm.Body.GetILProcessor();
+    var at = store;
+    Instruction Clone(Instruction x) => x.Operand switch
+    {
+        null => Instruction.Create(x.OpCode),
+        VariableDefinition v => Instruction.Create(x.OpCode, v),
+        FieldReference f => Instruction.Create(x.OpCode, f),
+        MethodReference mr2 => Instruction.Create(x.OpCode, mr2),
+        TypeReference t => Instruction.Create(x.OpCode, t),
+        int i => Instruction.Create(x.OpCode, i),
+        sbyte sb => Instruction.Create(x.OpCode, sb),
+        long l => Instruction.Create(x.OpCode, l),
+        _ => throw new InvalidOperationException($"[13] cannot copy {x}")
+    };
+    foreach (var x in new[] { inner }.Concat(offset).Append(size).Select(Clone).Append(Instruction.Create(OpCodes.Call, capture)))
+    { bp.InsertAfter(at, x); at = x; }
+
+    // b) BuildContainer: right after the five PlayGo entries are put in their array, call ApplyPlayGo(array)
+    var bc = builder.Methods.FirstOrDefault(m => m.Name == "BuildContainer" && m.HasBody);
+    if (bc == null) { Console.Error.WriteLine("[13] FAILED: BuildContainer not found"); return -1; }
+    var cil = bc.Body.Instructions;
+    int n = Enumerable.Range(0, cil.Count).FirstOrDefault(i => cil[i].OpCode == OpCodes.Newarr && cil[i].Operand is TypeReference t
+        && t.FullName.StartsWith("System.ValueTuple`3<System.UInt32,System.String,System.Byte[]>"), -1);
+    if (n < 0) { Console.Error.WriteLine("[13] FAILED: the PlayGo entry array in BuildContainer was not found"); return -1; }
+    int st = Enumerable.Range(n, cil.Count - n).FirstOrDefault(i => cil[i].OpCode.Code is Code.Stloc or Code.Stloc_S or Code.Stloc_0
+        or Code.Stloc_1 or Code.Stloc_2 or Code.Stloc_3 && LocalOf2(bc.Body, cil[i]) is VariableDefinition v && v.VariableType.IsArray, -1);
+    if (st < 0) { Console.Error.WriteLine("[13] FAILED: the PlayGo entry array is not stored in a local"); return -1; }
+    var arr = LocalOf2(bc.Body, cil[st]);
+    var cp = bc.Body.GetILProcessor();
+    var load = cp.Create(OpCodes.Ldloc, arr);
+    cp.InsertAfter(cil[st], load);
+    cp.InsertAfter(load, cp.Create(OpCodes.Call, apply));
+    Console.WriteLine($"[13] PlayGo hook: capture in {bm.Name}, apply in BuildContainer");
+    return 0;
+}
+
+static VariableDefinition LocalOf2(MethodBody body, Instruction x) => x.OpCode.Code switch
+{
+    Code.Ldloc_0 or Code.Stloc_0 => body.Variables[0],
+    Code.Ldloc_1 or Code.Stloc_1 => body.Variables[1],
+    Code.Ldloc_2 or Code.Stloc_2 => body.Variables[2],
+    Code.Ldloc_3 or Code.Stloc_3 => body.Variables[3],
+    _ => x.Operand as VariableDefinition
+};

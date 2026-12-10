@@ -27,8 +27,8 @@ _FW = re.compile(r"^(?:0x)?([0-9a-fA-F]{2})([0-9a-fA-F]{2})[0-9a-fA-F]{12}$")
 # the checks a library scan can run one by one, roughly fastest first; None everywhere means all of them
 CHECKS = ("firmware", "param", "keystone", "leftovers", "playgo", "ampr", "trophies", "complete", "structure",
           "ps4", "thorough")
-# LibProsperoPkg builds at most this many PlayGo chunks
-MAX_BUILD_CHUNKS = 255
+# the builder makes at most this many PlayGo chunks (the format's limit; library patch 12)
+MAX_BUILD_CHUNKS = 1000
 # Unreal Engine pak files: pakchunkN goes with PlayGo chunk N
 _PAKCHUNK = re.compile(r"(?:^|/)pakchunk(\d+)[^/]*\.(?:pak|utoc|ucas)$", re.IGNORECASE)
 
@@ -42,6 +42,127 @@ def playgo_chunk_count(data: bytes | None) -> int | None:
     if not data or len(data) < 12 or data[:4] != b"plgx":
         return None
     return struct.unpack_from("<H", data, 0x0A)[0]
+
+
+def playgo_chunks_without_extent(data: bytes | None) -> list[int]:
+    """chunks of a playgo-chunk.dat that own no data range (u16 mchunk count at +4 of each 32-byte attribute)"""
+    n = playgo_chunk_count(data)
+    if not n or len(data) < 0xC8:
+        return []
+    first = struct.unpack_from("<I", data, 0xC0)[0]
+    if first + 32 * n > len(data):
+        return []
+    return [i for i in range(n) if not struct.unpack_from("<H", data, first + 32 * i + 4)[0]]
+
+
+def playgo_format_rules(chunk_dat: bytes | None, ficm: bytes | None = None, hash_table: bytes | None = None) -> dict:
+    """playgo-chunk.dat (and the file map) against the rules of the PlayGo format: {'errors', 'warnings'}"""
+    errors, warnings = [], []
+    d = chunk_dat or b""
+    if len(d) < 0x100 or d[:4] != b"plgx":
+        return {"errors": ["not a playgo-chunk.dat"], "warnings": []}
+    u16 = lambda o: struct.unpack_from("<H", d, o)[0]
+    u32 = lambda o: struct.unpack_from("<I", d, o)[0]
+    u64 = lambda o: struct.unpack_from("<Q", d, o)[0]
+    n, scen, n_m, mask = u16(0x0A), u16(0x0E), u32(0x20), u64(0x38)
+    if u32(0x10) != len(d):
+        errors.append(f"file size field {u32(0x10)} is not the file size {len(d)}")
+    if not 1 <= n <= 1000:
+        errors.append(f"{n} chunks, the format allows 1..1000")
+    if not 1 <= n_m <= 0xFFFF:
+        errors.append(f"{n_m} ranges, the format allows 1..65535")
+    if not 1 <= scen <= 5:
+        errors.append(f"{scen} scenarios, the format allows 1..5")
+    sec = [(u32(0xC0 + 8 * i), u32(0xC4 + 8 * i)) for i in range(7)]
+    if any(o + z > len(d) for o, z in sec):
+        return {"errors": errors + ["a section runs past the end of the file"], "warnings": warnings}
+    (o1, z1), (o2, z2), (o3, z3), (o4, z4), (o5, z5), (o6, z6), (o7, z7) = sec
+    if z1 != 32 * n or z4 != 16 * n_m or z5 != 32 * scen:
+        errors.append("section sizes do not match the chunk, range or scenario count")
+        return {"errors": errors, "warnings": warnings}
+    ranges = [(u64(o4 + 16 * i) & 0xFFFFFFFFFFFF, u64(o4 + 16 * i + 8) & 0xFFFFFFFFFFFF) for i in range(n_m)]
+    owned = [0] * n_m
+    label_at = 0
+    for c in range(n):
+        a = o1 + 32 * c
+        flag, locus, cnt, attr8, cmask, lst, lab = d[a], d[a + 2], u32(a + 4), u16(a + 8), u64(a + 0x10), u32(a + 0x18), u32(a + 0x1C)
+        if not flag & 0x80:
+            errors.append(f"chunk {c}: flag bit 7 is not set")
+        if cmask & ~mask:
+            errors.append(f"chunk {c}: languages outside the package's languages")
+        if cmask == 0 and cnt:
+            errors.append(f"chunk {c} is never installed: it has data but no language")
+        if cmask == 0 and not cnt and (locus != 3 or attr8 != 0):
+            errors.append(f"chunk {c}: an unused chunk needs req_locus 3 and attribute 0")
+        if cnt > 2:
+            warnings.append(f"chunk {c} lies in {cnt} ranges (more than 2 counts as fragmented)")
+        if lst + 4 * cnt > z2:
+            errors.append(f"chunk {c}: its range list runs past section 2")
+            continue
+        for k in range(cnt):
+            i = u32(o2 + lst + 4 * k)
+            if i >= n_m:
+                errors.append(f"chunk {c}: range {i} does not exist")
+            else:
+                owned[i] += 1
+        if lab != label_at or o3 + lab >= o3 + z3 + 1:
+            errors.append(f"chunk {c}: label offset {lab} is not contiguous")
+        else:
+            end = d.find(b"\0", o3 + lab, o3 + z3)
+            if end < 0:
+                errors.append(f"chunk {c}: label has no NUL in its section")
+            else:
+                label_at = end - o3 + 1
+    if label_at != z3:
+        errors.append("the chunk labels do not fill their section exactly")
+    if any(x == 0 for x in owned):
+        errors.append(f"{owned.count(0)} range(s) belong to no chunk")
+    pos = 0
+    for i, (st, sz) in enumerate(ranges):
+        if sz == 0:
+            errors.append(f"range {i} is empty")
+        if i == 0 and st != 0:
+            errors.append("the first range does not start at 0")
+        if st > pos:
+            errors.append(f"gap before range {i}")
+        if st % 0x10000 or (i + 1 < n_m and (st + sz) % 0x10000):
+            warnings.append(f"range {i} is not 64 KiB aligned")
+        pos = max(pos, st + sz)
+    first_lists = []
+    for s_ in range(scen):
+        a = o5 + 32 * s_
+        typ, ini, ln, lst = d[a], u16(a + 0x14), u16(a + 0x16), u32(a + 0x18)
+        if typ != 0x21:
+            errors.append(f"scenario {s_}: type {typ:#x}, the format requires 0x21")
+        ids = [u16(o6 + lst + 2 * k) for k in range(ln)] if lst + 2 * ln <= z6 else []
+        if not ids or ids[0] != 0:
+            errors.append(f"scenario {s_}: its chunk list does not start with chunk 0")
+        if len(set(ids)) != len(ids):
+            errors.append(f"scenario {s_}: a chunk is listed twice")
+        if any(x >= n for x in ids):
+            errors.append(f"scenario {s_}: lists a chunk that does not exist")
+        if ini > ln:
+            errors.append(f"scenario {s_}: more initial chunks than listed")
+        first_lists.append(ids)
+    if ficm is not None and hash_table is not None:
+        h32 = lambda o: struct.unpack_from("<I", hash_table, o)[0]
+        cnt = h32(0x24) if len(hash_table) >= 0x38 else 0
+        if (len(hash_table) < 0x38 or hash_table[0x18:0x1C] != b"\x7fFLT" or h32(0) != 1 or h32(8) != 0x38
+                or h32(12) != 8 * cnt or len(hash_table) != 0x38 + 8 * cnt):
+            errors.append("playgo-hash-table.dat is not readable")
+        elif len(ficm) < 0x10 or struct.unpack_from("<IIII", ficm, 0) != (1, 0, 0x10, 2 * cnt) or len(ficm) != 0x10 + 2 * cnt:
+            errors.append("playgo-ficm.dat does not have one entry per file hash")
+        else:
+            hs = [struct.unpack_from("<Q", hash_table, 0x38 + 8 * i)[0] for i in range(cnt)]
+            if hs != sorted(hs) or len(set(hs)) != len(hs):
+                errors.append("the file hashes are not sorted and unique")
+            used = {struct.unpack_from("<H", ficm, 0x10 + 2 * i)[0] for i in range(cnt)}
+            if any(c >= n for c in used):
+                errors.append("a file is in a chunk that does not exist")
+            no_data = sorted(c for c in used if c < n and not u32(o1 + 32 * c + 4))
+            if no_data:
+                errors.append(f"{len(no_data)} chunk(s) hold files but own no range (first: chunk {no_data[0]})")
+    return {"errors": errors, "warnings": warnings}
 
 
 def pak_chunk_need(entries) -> dict | None:
@@ -403,9 +524,13 @@ def playgo_info(pkg, entries, td: Path) -> dict:
         ue = {"chunks": 0, "why": str(e), "mappings": []}
     need = int(ue.get("chunks") or 0)
     pg = _pkg_member(pkg, "sce_sys/playgo-chunk.dat", entries, td) if need > 1 or paks["empty"] else None
+    ficm = _pkg_member(pkg, "sce_sys/playgo-ficm.dat", entries, td) if pg else None
+    hasht = _pkg_member(pkg, "sce_sys/playgo-hash-table.dat", entries, td) if pg else None
     return {"chunks": playgo_chunk_count(pg), "need": need, "why": ue.get("why", ""),
             "mappings": (ue.get("mappings") or [])[:5], "empty": paks["empty"],
-            "generated": playgo_generated(pg)}
+            "generated": playgo_generated(pg), "no_extent": playgo_chunks_without_extent(pg),
+            "assigned": bool(ficm) and any(ficm[0x10:]),
+            "rules": playgo_format_rules(pg, ficm, hasht) if pg else None}
 
 
 def playgo_generated(data: bytes | None) -> bool:
@@ -738,7 +863,11 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
         have, need, empty = pg.get("chunks"), int(pg.get("need") or 0), pg.get("empty") or []
         need = min(need, MAX_BUILD_CHUNKS)          # more than the builder can make is never asked of a rebuild
         made_up = pg.get("generated", True)
-        if have is not None and not made_up and (need > have or empty):
+        if have is not None and not made_up and pg.get("assigned") and need <= have:
+            # every file in its own chunk with the ranges it occupies (the official layout, or the game's own set)
+            own("playgo.chunks", "PlayGo", "pass", None,
+                "{have} PlayGo chunk(s), every file in the chunk the game's config names", have=have)
+        elif have is not None and not made_up and (need > have or empty):
             # the game's own set from the dump: what the console expects, a rebuild keeps it as it is
             own("playgo.chunks", "PlayGo", "pass", None,
                 "the game's own PlayGo set ({have} chunk(s)) is in the package and stays as it is", have=have)
@@ -751,6 +880,12 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
             own("playgo.chunks", "PlayGo", "fail", FIX_PLAYGO,
                 "the game's config ties files to PlayGo chunk {chunk}, the package has {have} chunk(s): the game "
                 "never loads them (raw text keys, missing graphics)", chunk=need - 1, have=have)
+        elif made_up and [c for c in pg.get("no_extent") or [] if c < need]:
+            # the library gave extents to one chunk per language at most (31); the chunks after had none
+            gap = [c for c in pg["no_extent"] if c < need]
+            own("playgo.chunks", "PlayGo", "fail", FIX_PLAYGO,
+                "{n} of the {have} PlayGo chunks own no data (first: chunk {first}); the game's config ties files "
+                "to them, so it may never load those files", n=len(gap), have=have, first=gap[0])
         elif empty and have > 1:
             # console-verified: every chunk counts as installed, the engine mounts the empty pak and crashes
             own("playgo.chunks", "PlayGo", "fail", FIX_PLAYGO,
@@ -759,6 +894,12 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
         else:
             own("playgo.chunks", "PlayGo", "pass", None,
                 "{have} PlayGo chunk(s), as many as the game's config asks for ({need})", have=have, need=need)
+        rules = pg.get("rules")
+        if rules and rules["errors"]:
+            own("playgo.rules", "PlayGo", "fail", FIX_PLAYGO,
+                "the PlayGo set breaks a rule of the PlayGo format: {first}", first=rules["errors"][0])
+        elif rules:
+            own("playgo.rules", "PlayGo", "pass", None, "the PlayGo set follows the rules of the PlayGo format")
     ampr = info.get("ampr") or {}
     if ampr.get("emu") and not ampr.get("index"):
         own("ampr.index", "AMPR", "fail", FIX_REBUILD,

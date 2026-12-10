@@ -341,6 +341,16 @@ class PlayGoChunks(unittest.TestCase):
         self.assertEqual(r.pak_chunk_need(entries[:1])["chunk"], 0)
         self.assertIsNone(r.pak_chunk_need(entries[3:]))
 
+    def test_chunks_without_extent(self):
+        n, first = 4, 0x100
+        dat = bytearray(first + 32 * n)
+        dat[:4] = b"plgx"; dat[0x0A:0x0C] = n.to_bytes(2, "little"); dat[0xC0:0xC4] = first.to_bytes(4, "little")
+        for i, cnt in enumerate((2, 1, 0, 0)):
+            dat[first + 32 * i + 4:first + 32 * i + 6] = cnt.to_bytes(2, "little")
+        self.assertEqual(r.playgo_chunks_without_extent(bytes(dat)), [2, 3])
+        self.assertEqual(r.playgo_chunks_without_extent(None), [])
+        self.assertEqual(r.playgo_chunks_without_extent(bytes(dat[:0x100])), [])
+
     def test_findings(self):
         def row(pg):
             return next(x for x in r.findings({"playgo": pg}) if x["check"] == "playgo.chunks")
@@ -355,11 +365,18 @@ class PlayGoChunks(unittest.TestCase):
         # enough chunks but an empty pak: the game crashes loading it
         self.assertEqual(row({"chunks": 100, "need": 0, "empty": ["a/pakchunk2-ps5.pak"]})["level"], "fail")
         self.assertEqual(row({"chunks": 1, "need": 0, "empty": ["a/pakchunk2-ps5.pak"]})["level"], "pass")
-        # a mapping beyond what the builder can make: 255 chunks count as enough
-        self.assertEqual(row({"chunks": 255, "need": 531})["level"], "pass")
+        # up to 1000 chunks the builder makes what the mapping asks for (library patch 12); above, 1000 is enough
+        self.assertEqual(row({"chunks": 255, "need": 531})["level"], "fail")
+        self.assertEqual(row({"chunks": 531, "need": 531})["level"], "pass")
+        self.assertEqual(row({"chunks": 1000, "need": 1500})["level"], "pass")
         self.assertEqual(row({"chunks": 100, "need": 531})["level"], "fail")
         # a game's own set from the dump is never flagged, whatever the config names
         self.assertEqual(row({"chunks": 100, "need": 531, "generated": False})["level"], "pass")
+        # a generated set whose chunks past the 31st own no data (built before library patch 12)
+        self.assertEqual(row({"chunks": 34, "need": 34, "no_extent": [32, 33]})["level"], "fail")
+        self.assertEqual(row({"chunks": 34, "need": 34, "no_extent": [32, 33]})["fix"], r.FIX_PLAYGO)
+        self.assertEqual(row({"chunks": 34, "need": 32, "no_extent": [32, 33]})["level"], "pass")
+        self.assertEqual(row({"chunks": 34, "need": 34, "no_extent": [33], "generated": False})["level"], "pass")
         self.assertTrue(r.playgo_generated(b"plgx" + bytes(60) + b"Chunk #0\0Chunk #1"))
         self.assertFalse(r.playgo_generated(b"plgx" + bytes(60) + b"main\0lang_en"))
         v = r.verdict({"ident": {"content_type": 32}, "playgo": {"chunks": 1, "need": 3}})

@@ -77,6 +77,15 @@ to build `a3ee4c1a` on 2026-11-18, patches 8 and 9 added on 2026-11-19, patch 10
    language masks of chunks 1..N-1 before spreading the languages over them round robin stores
    nothing any more, so every generated chunk keeps the package's whole language mask, as in
    packages Sony's own tools build. A console only installs a chunk that has its own language.
+10. `ProsperoPlayGo` and both package builders (added 2026-12-10): the PlayGo chunk count may go
+   up to 1000 instead of 255 (`BuildLanguageChunkLayout`, `BuildMultiChunkDat`, `ReadSourceCounts`,
+   `ReadChunkCounts`, the option checks in `ProsperoPkgBuilder` and `ProsperoPackageBuilder`). 1000
+   is the limit of the PlayGo format. `BuildLanguageChunkLayout` also gives every generated chunk
+   an extent; it stopped at one per language (31), so chunks past that had none.
+11. `LibProsperoPkg.Util.SourceHooks` and `ProsperoPkgBuilder` (added 2026-12-10): the new field
+   `SourceHooks.PlayGo` and the helpers `CapturePlayGo` / `ApplyPlayGo`. `BuildPublisherImage` hands the
+   finished inner image, its offset and the outer image size to the hook; `BuildContainer` lets the hook
+   replace the PlayGo chunk file, hash table and ficm. With no hook set nothing changes.
 (A further change, `ProsperoPackageArchive.ResolveParallelism` returning 1, was applied from
 2026-10-05 to 2026-10-06 and is gone: the crash it worked around was the tool's compressed
 single-file bundle, see `../patches/README.md`.)

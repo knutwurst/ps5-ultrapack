@@ -18,17 +18,35 @@ namespace PkgTool;
 // Only unencrypted pak indexes (version 11) and stored or zlib entries are read; anything else counts as "no mapping".
 static class UeChunkMap
 {
-    public sealed record Result(int Chunks, string Why, List<string> Mappings);
+    public sealed record Result(int Chunks, string Why, List<string> Mappings)
+    {
+        // the mapping lines in config order: wildcard pattern and PlayGo chunk id
+        public List<(string Pattern, int Chunk)> Rules { get; init; } = new();
+        // every file of the source, relative to its root
+        public List<string> Files { get; init; } = new();
+    }
 
     // a file the caller can read in ranges
     public delegate byte[]? RangeReader(long offset, int length);
 
+    static readonly Regex PakChunkFile = new(@"(?:^|/)pakchunk(\d+)[^/]*\.(?:pak|ucas|utoc|sig)$", RegexOptions.IgnoreCase);
     static readonly Regex PakName = new(@"(?:^|/)pakchunk(\d+)[^/]*\.pak$", RegexOptions.IgnoreCase);
     static readonly Regex Mapping = new(@"CustomChunkMapping\s*=\s*\(\s*Pattern\s*=\s*""([^""]*)""\s*,\s*ChunkId\s*=\s*""?(-?\d+)",
                                         RegexOptions.IgnoreCase);
 
     // files: relative path and size; open: a range reader for one of them, or null
     public static Result Find(IEnumerable<(string rel, long size)> files, Func<string, RangeReader?> open)
+    {
+        var all = files.ToList();
+        var r = FindIn(all, open);
+        if (r.Rules.Count == 0) return r with { Files = all.Select(f => f.rel).ToList() };
+        // with a mapping every file goes to a chunk (rule, else pakchunkN to N, else 0): the highest one counts
+        var of = Assigner(r.Rules);
+        int top = all.Where(f => f.size > 0).Select(f => of(f.rel)).DefaultIfEmpty(0).Max();
+        return r with { Chunks = Math.Min(Math.Max(r.Chunks, top + 1), 1000), Files = all.Select(f => f.rel).ToList() };
+    }
+
+    static Result FindIn(List<(string rel, long size)> files, Func<string, RangeReader?> open)
     {
         var paks = files.Select(f => (f.rel, f.size, m: PakName.Match(f.rel)))
                         .Where(x => x.m.Success && x.size > 0)
@@ -37,6 +55,7 @@ static class UeChunkMap
         if (paks.Count == 0) return new Result(0, "no pak files", new List<string>());
         var notes = new List<string>();
         var maps = new List<string>();
+        var rules = new List<(string, int)>();
         int best = 0;
         // configs live in the first chunk's pak; read at most a few paks
         foreach (var (rel, size, _) in paks.Take(3))
@@ -50,6 +69,7 @@ static class UeChunkMap
                     {
                         int id = int.Parse(m.Groups[2].Value);
                         maps.Add($"{m.Groups[1].Value} -> {id} ({name})");
+                        rules.Add((m.Groups[1].Value, id));
                         if (id + 1 > best) best = id + 1;
                     }
             }
@@ -62,7 +82,7 @@ static class UeChunkMap
         }
         string why = maps.Count > 0 ? $"{maps.Count} CustomChunkMapping line(s)"
                    : notes.Count > 0 ? string.Join("; ", notes) : "no CustomChunkMapping in the engine config";
-        return new Result(Math.Min(best, 1000), why, maps);
+        return new Result(Math.Min(best, 1000), why, maps) { Rules = rules };
     }
 
     // the *Engine.ini files of a pak as text
@@ -204,5 +224,42 @@ static class UeChunkMap
             while (got < len) { int n = s.Read(buf, got, len - got); if (n <= 0) return null; got += n; }
             return buf;
         });
+    }
+
+    // the PlayGo chunk of a file in the image (path relative to the image root): the last rule whose pattern
+    // matches the file, or the file's pak (.ucas/.utoc/.sig of an IoStore container go with their .pak); else 0
+    public static Func<string, int> Assigner(List<(string Pattern, int Chunk)> rules)
+    {
+        var compiled = rules.Where(r => r.Chunk >= 0)
+            .Select(r => (re: new Regex("(?:^|/)" + Regex.Escape(r.Pattern.Replace('\\', '/').TrimStart('/', '.'))
+                                        .Replace(@"\*", ".*").Replace(@"\?", ".") + "$",
+                                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), r.Chunk))
+            .ToList();
+        // configs list a broad pattern first and narrower ones after it ("movie/menu/*" then "movie/menu/de/*"),
+        // so the last matching line wins
+        int Match(string rel)
+        {
+            for (int i = compiled.Count - 1; i >= 0; i--)
+                if (compiled[i].re.IsMatch(rel)) return compiled[i].Chunk;
+            return -1;
+        }
+        return path =>
+        {
+            var rel = path.Replace('\\', '/').TrimStart('/');
+            int c = Match(rel);
+            if (c >= 0) return c;
+            // .ucas/.utoc/.sig of an IoStore container go where a rule puts their .pak
+            var ext = Path.GetExtension(rel);
+            if (ext.Equals(".ucas", StringComparison.OrdinalIgnoreCase) || ext.Equals(".utoc", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".sig", StringComparison.OrdinalIgnoreCase))
+            {
+                c = Match(rel[..^ext.Length] + ".pak");
+                if (c >= 0) return c;
+            }
+            // Unreal names the pak files of chunk N pakchunkN; without a rule they stay at N
+            var pak = PakChunkFile.Match(rel);
+            if (pak.Success && int.TryParse(pak.Groups[1].Value, out int n) && n < 1000) return n;
+            return 0;
+        };
     }
 }

@@ -206,3 +206,45 @@ method and turns it into `pop`, `pop`, `nop`, so the masks stay as they were ini
 package mask for every chunk. The round robin `|=` that follows then changes nothing. The extents
 the method gives the extra chunks are unchanged. `unreal paks get PlayGo chunks` in
 `test_fpkg_pipelines.py` reads the masks of a built three-chunk package.
+
+## Patch 12 — up to 1000 PlayGo chunks, every chunk with an extent
+
+An Unreal game can map its paks to high chunk ids, up to chunk 530 in one case. The
+engine mounts such a pak only when the package has that chunk. LibProsperoPkg refused more than
+255 chunks, while the PlayGo format allows 1..1000. The chunk
+count is a u16 in `playgo-chunk.dat`, and a generated set puts every file in chunk 0, so the
+library's byte-sized file-to-chunk ids are not involved.
+
+The patcher sets the one `ldc.i4 255` in `ProsperoPlayGo.BuildLanguageChunkLayout`,
+`BuildMultiChunkDat`, `ReadSourceCounts` and `ReadChunkCounts` to 1000, and the `255` right before
+the "PlayGo chunk count must be in the range 1..255." message in `ProsperoPkgBuilder` and
+`ProsperoPackageBuilder`; the messages say 1..1000. The GP5 and file-map paths keep 255, they store
+chunk ids as bytes.
+
+`BuildLanguageChunkLayout` gave extents only to `Math.Min(languages, chunkCount - 1)` extra chunks,
+at most 31; the chunks after those had none. The patcher replaces the language count
+(`ldloc`, `ldlen`, `conv.i4`) with `ldc.i4 int.MaxValue`, `nop`, `nop`, so every chunk gets an
+extent. Builds with up to 32 chunks do not change. `unreal paks beyond 255 chunks` in
+`test_fpkg_pipelines.py` builds 531 chunks and checks the count, the extents and the masks.
+
+## Patch 13 — a PlayGo hook for the tool's own writer
+
+LibProsperoPkg's generated PlayGo set puts every file in chunk 0 and gives the other chunks made-up slices of
+the image; its file-to-chunk path stores chunk ids as bytes. Official packages put each file in its own
+chunk, give a chunk the image ranges its files occupy and write 16-bit chunk ids. The tool now writes the
+three PlayGo files itself (`PlayGoLayout.cs`), so the library only has to hand over the finished layout.
+
+The patcher adds the public static field `SourceHooks.PlayGo` (a `Func<object, object>`) and two helpers:
+
+- `CapturePlayGo(object inner, ulong innerOffset, ulong imageSize)`, called in
+  `ProsperoPkgBuilder.BuildPublisherImage` right after the `BuildMappedExtents` ternary is stored. The
+  arguments are copies of the instructions that load `BuildMappedExtents`' first, third and fourth
+  arguments: the inner image result, the inner image's offset in the outer image, and the outer image size.
+- `ApplyPlayGo(object entries)`, called in `BuildContainer` right after the array of the five PlayGo entries
+  is stored. The tool replaces `playgo-chunk.dat`, `playgo-hash-table.dat` and `playgo-ficm.dat` in that
+  array.
+
+Both helpers do nothing while the field is null, so a build without the hook is unchanged. The library's
+fix-up of the last range after the entries are laid out still runs and still ends that range at the image
+end.
+

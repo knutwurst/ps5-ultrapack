@@ -3,6 +3,27 @@
 ════════════════════════════════════════════════════════════════════════
 
 ────────────────────────────────────────────────────────────────────────
+  unreleased
+────────────────────────────────────────────────────────────────────────
+
+PLAYGO
+
+  - A package can get up to 1000 PlayGo chunks instead of 255, the
+    limit of the PlayGo format (library patch 12). An Unreal game whose
+    config maps paks to chunk 300 or 530 gets every chunk it names, and
+    each generated chunk gets its own data range, also past the 31st.
+    Verify PKGs flags a package that stopped at 255 for such a game.
+  - The official PlayGo layout for games whose config ties files to chunks:
+    every file goes to the chunk the game names (Unreal pak files
+    pakchunkN to chunk N unless the config moves them), each chunk owns
+    the image ranges its files occupy, chunks without files stay empty,
+    and the file map carries 16-bit chunk ids. Before, every file sat in
+    chunk 0 and the other chunks got made-up ranges (library patch 13,
+    new option --playgo-layout auto|official|library).
+  - Verify PKGs checks the PlayGo set against the rules of the format
+    and flags chunks that hold files but own no data.
+
+────────────────────────────────────────────────────────────────────────
   v2.8.0
 ────────────────────────────────────────────────────────────────────────
 

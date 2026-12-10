@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
+using BP = System.Buffers.Binary.BinaryPrimitives;
 using LibProsperoPkg;
 using LibProsperoPkg.Content;
 using LibProsperoPkg.PFS;
@@ -22,6 +23,8 @@ namespace PkgTool;
 internal static partial class Program
 {
     const string ToolVersion = "2.8.0";
+    // the PlayGo format allows 1..1000 chunks; library patch 12 lifts LibProsperoPkg's 255 to that
+    const int MaxPlayGoChunks = 1000;
 
     static int Main(string[] args)
     {
@@ -121,7 +124,11 @@ internal static partial class Program
         Console.WriteLine("      --temp <dir>                 intermediate files go here (default: $TMPDIR)");
         Console.WriteLine("      --level <n>                  compression level 0..13 (the app's default is 4); the library gets");
         Console.WriteLine("                                   level - 4: Kraken -4..9, zlib 0..9 (without --level: its own default)");
-        Console.WriteLine("      --playgo-chunks <1..255>     chunk count when the builder generates the PlayGo set (default 1). A source");
+        Console.WriteLine("      --playgo-layout auto|official|library  official: every file in its own PlayGo chunk with the image ranges it");
+        Console.WriteLine("                                   occupies, as official packages do; auto (default): official for a game whose");
+        Console.WriteLine("                                   config ties files to chunks and --playgo-chunks is not given, else");
+        Console.WriteLine("                                   library (all files in chunk 0, made-up ranges)");
+        Console.WriteLine("      --playgo-chunks <1..1000>    chunk count when the builder generates the PlayGo set (default 1). A source");
         Console.WriteLine("                                   sce_sys/playgo-chunk.dat overrides it: its chunk and scenario counts, file");
         Console.WriteLine("                                   assignments, labels and languages are kept, the image ranges are rebuilt.");
         Console.WriteLine("      --layout-pass on|off         LibProsperoPkg's inner-image layout pass (outer block coalescing + relocation");
@@ -796,10 +803,26 @@ internal static partial class Program
                     {
                         var scen = File.Exists(Pg("playgo-scenario.json")) ? File.ReadAllBytes(Pg("playgo-scenario.json")) : Array.Empty<byte>();
                         ulong? mount = fih != null && (long)fih.EmbeddedCntOffset > 0 ? (ulong)fih.EmbeddedCntOffset : null;
-                        var info = ProsperoPlayGo.ValidateLayout(File.ReadAllBytes(Pg("playgo-chunk.dat")), File.ReadAllBytes(Pg("playgo-ficm.dat")),
+                        var cd = File.ReadAllBytes(Pg("playgo-chunk.dat"));
+                        // the official layout puts a 64 KiB block where the chunk changes into both ranges; the library's
+                        // check wants them back to back, so it reads a copy with those overlaps taken out
+                        int overlaps = SharedBlocksRemoved(cd, out var flat);
+                        // ficm holds 16-bit chunk ids; the library's check reads one byte and a reserved
+                        // byte, so ids above 255 are checked here and the library gets them as chunk 0
+                        var ficm = File.ReadAllBytes(Pg("playgo-ficm.dat"));
+                        int chunkCount = cd.Length >= 0x0C ? BP.ReadUInt16LittleEndian(cd.AsSpan(0x0A)) : 0;
+                        var ficmLib = (byte[])ficm.Clone();
+                        for (int fo = 0x10; fo + 1 < ficmLib.Length; fo += 2)
+                        {
+                            int id = BP.ReadUInt16LittleEndian(ficm.AsSpan(fo));
+                            if (id >= chunkCount) throw new InvalidDataException($"FICM entry {(fo - 0x10) / 2} names chunk {id}, the set has {chunkCount}");
+                            if (id > 0xFF) BP.WriteUInt16LittleEndian(ficmLib.AsSpan(fo), 0);
+                        }
+                        var info = ProsperoPlayGo.ValidateLayout(flat, ficmLib,
                                                                  File.ReadAllBytes(Pg("playgo-hash-table.dat")), scen, h.ContentId, mount);
                         Ok("cnt.playgo-layout", $"{info.ChunkCount} chunk(s), {info.ScenarioCount} scenario(s), {info.ExtentCount} extent(s) covering 0x{info.CoveredBytes:X}"
-                            + (mount != null ? " = the image before the CNT" : "") + $", {info.FileCount:N0} file(s)");
+                            + (mount != null ? " = the image before the CNT" : "") + $", {info.FileCount:N0} file(s)"
+                            + (overlaps > 0 ? $", {overlaps} chunk change(s) share a 64 KiB block (64 KiB rounding)" : ""));
                     }
                     catch (Exception ex) { Fail("cnt.playgo-layout", ex.Message + " — the set does not describe this image (launch fails with CE-100022-5)"); }
                 }
@@ -1473,6 +1496,7 @@ internal static partial class Program
         // upgradable source: standard like every other fPKG builder; the env var lets a test build pick keep
         string upgradableDrm = (Environment.GetEnvironmentVariable("ULTRAPACK_UPGRADABLE_DRM") ?? "standard").ToLowerInvariant() is "keep" ? "keep" : "standard";
         bool regenPlayGo = false;         // force-discard a prepared PlayGo set even if it validates
+        string playGoLayout = "auto";     // official: every file in its own chunk (library patch 13); library: as before
         string? keystoneFile = null;      // --keystone: the save-data key of the game the saves come from
         bool amprIndex = true;            // rebuild ampr_emu.index when the AMPR emulator is shipped
         bool innerInPackage = true;       // the inner image is written straight into the package, no copy in temp
@@ -1585,8 +1609,8 @@ internal static partial class Program
                 {
                     // only for a generated set: Sony packs everything into chunk 0; a source playgo-chunk.dat wins
                     var v = Need(args, ref i, a);
-                    if (!int.TryParse(v, out int chunks) || chunks < 1 || chunks > 255)
-                        throw new ArgumentException("--playgo-chunks needs an integer 1..255 (LibProsperoPkg's range)");
+                    if (!int.TryParse(v, out int chunks) || chunks < 1 || chunks > MaxPlayGoChunks)
+                        throw new ArgumentException($"--playgo-chunks needs an integer 1..{MaxPlayGoChunks}");
                     opts.PlayGoChunkCount = chunks;
                     playGoChunksExplicit = true;
                     break;
@@ -1624,6 +1648,14 @@ internal static partial class Program
                 case "--regen-playgo":
                     regenPlayGo = true;
                     break;
+                case "--playgo-layout":
+                {
+                    var v = Need(args, ref i, a).ToLowerInvariant();
+                    if (v is not ("auto" or "official" or "library"))
+                        throw new ArgumentException("--playgo-layout needs auto, official or library");
+                    playGoLayout = v;
+                    break;
+                }
                 case "--no-ampr-index":
                     amprIndex = false;
                     break;
@@ -1683,9 +1715,9 @@ internal static partial class Program
                     {
                         int detected = bytes[0x0A] | (bytes[0x0B] << 8);
                         detectedPlayGoChunks = detected;
-                        if (detected == 0 || detected > 255)
+                        if (detected == 0 || detected > MaxPlayGoChunks)
                         {
-                            Console.Error.WriteLine($"  [playgo] source declares {detected} chunks (out of range 1..255): regenerating the prepared set");
+                            Console.Error.WriteLine($"  [playgo] source declares {detected} chunks (out of range 1..{MaxPlayGoChunks}): regenerating the prepared set");
                             playgoOutOfRange = true;
                         }
                         else if (detected != opts.PlayGoChunkCount)
@@ -1709,23 +1741,46 @@ internal static partial class Program
             var pgSrc = Path.Combine(srcSceSys, "playgo-chunk.dat");
             sourceSetIsOwn = detectedPlayGoChunks > 0 && !regenPlayGo && File.Exists(pgSrc)
                              && !LooksGeneratedPlayGo(File.ReadAllBytes(pgSrc));
+            // the library keeps a source set's file assignments as bytes: ids above 255 would wrap
+            var ficmSrc = Path.Combine(srcSceSys, "playgo-ficm.dat");
+            if (sourceSetIsOwn && (detectedPlayGoChunks > 255
+                                   || (File.Exists(ficmSrc) && FicmHasWideIds(File.ReadAllBytes(ficmSrc)))))
+            {
+                sourceSetIsOwn = false;
+                regenPlayGo = true;
+                Console.Error.WriteLine("  [playgo] the source set uses chunk ids above 255, which the library cannot keep; it is laid out anew");
+            }
         }
         catch (IOException) { }
         if (sourceSetIsOwn)
             Console.Error.WriteLine($"  [playgo] the source brings the game's own PlayGo set ({detectedPlayGoChunks} chunk(s)); kept, the config's chunk mapping is not applied");
+        // an explicit --playgo-chunks is a manual layout: no mapping lookup, the library's layout with that count
+        UeChunkMap.Result? ueMap = null;
         if (!playGoChunksExplicit && !sourceSetIsOwn)
         {
-            var map = UeChunkMap.FromFolder(effectiveSource);
+            var map = ueMap = UeChunkMap.FromFolder(effectiveSource);
             if (map.Chunks > opts.PlayGoChunkCount)
             {
-                int want = Math.Min(map.Chunks, 255);
+                int want = Math.Min(map.Chunks, MaxPlayGoChunks);
                 Console.Error.WriteLine($"  [playgo] the game's CustomChunkMapping asks for chunk {map.Chunks - 1}; building {want} chunks (was {opts.PlayGoChunkCount})"
-                    + (want < map.Chunks ? "; capped at the library's 255" : ""));
+                    + (want < map.Chunks ? $"; capped at {MaxPlayGoChunks}" : ""));
                 opts.PlayGoChunkCount = want;
                 pakChunksRaised = true;
             }
             else if (map.Mappings.Count == 0 && map.Why != "no pak files")
                 Console.Error.WriteLine($"  [playgo] Unreal pak files without a readable chunk mapping ({map.Why}); chunk count unchanged");
+        }
+        // the official layout for a game whose config ties files to chunks: each file in its chunk, real ranges
+        bool officialLayout = playGoLayout == "official" || (playGoLayout == "auto" && ueMap is { Rules.Count: > 0 });
+        if (officialLayout)
+        {
+            ueMap ??= UeChunkMap.FromFolder(effectiveSource);
+            {
+                if (!pakChunksRaised && ueMap.Chunks > opts.PlayGoChunkCount && !playGoChunksExplicit)
+                    opts.PlayGoChunkCount = Math.Min(ueMap.Chunks, MaxPlayGoChunks);
+                PlayGoLayout.Enable(UeChunkMap.Assigner(ueMap.Rules), opts.PlayGoChunkCount);
+                Console.Error.WriteLine($"  [playgo] official layout: every file goes to its own chunk ({opts.PlayGoChunkCount} chunk(s))");
+            }
         }
 
         // standard-DRM retail dumps need drm_type 16, real license entries and retail SELFs,
@@ -2210,7 +2265,10 @@ internal static partial class Program
             using (var inPkg = innerInPackage && PackageFileName(opts) is string pkgFile
                        ? new InnerInPackage(opts.OutputFolder!, pkgFile, opts.TemporaryDirectory ?? Path.GetTempPath()) : null)
             {
-                result = ProsperoPackageBuilder.Build(opts, logger: Log);
+                try { result = ProsperoPackageBuilder.Build(opts, logger: Log); }
+                finally { if (officialLayout) PlayGoLayout.Disable(); }
+                if (officialLayout && PlayGoLayout.Last == null)
+                    throw new InvalidOperationException("the official PlayGo layout was asked for, but the library never called the PlayGo hook");
                 if (inPkg != null && !inPkg.Adopted)
                     Console.Error.WriteLine("  [inner] the library did not take the inner image from its place; it built it in temp as before");
                 else if (inPkg != null && inPkg.KeptBytes > 0)
@@ -2512,7 +2570,11 @@ internal static partial class Program
         try
         {
             var r = Directory.Exists(src) ? UeChunkMap.FromFolder(src) : UeChunkMap.FromPackage(src, passcode);
-            Console.WriteLine(JsonSerializer.Serialize(new { chunks = r.Chunks, why = r.Why, mappings = r.Mappings }));
+            // the chunk every non-zero file goes to under the mapping (files of chunk 0 are left out)
+            var of = UeChunkMap.Assigner(r.Rules);
+            var assign = r.Files.Select(f => (f, c: of(f))).Where(x => x.c != 0).OrderBy(x => x.c).ThenBy(x => x.f, StringComparer.Ordinal)
+                                .Select(x => new { path = x.f, chunk = x.c }).ToList();
+            Console.WriteLine(JsonSerializer.Serialize(new { chunks = r.Chunks, why = r.Why, mappings = r.Mappings, assign }));
             return 0;
         }
         catch (Exception ex)
@@ -2520,6 +2582,96 @@ internal static partial class Program
             Console.Error.WriteLine($"[error] {ex.GetType().Name}: {ex.Message}");
             return 1;
         }
+    }
+
+    // a copy of playgo-chunk.dat for the library's check, which wants ranges back to back. the 64 KiB rounding gives
+    // the 64 KiB block where the chunk changes to both ranges, and a range that lies inside one such block lies
+    // inside its neighbours. The copy moves each start behind the previous one's start (the shared block goes to
+    // the later range) and leaves out ranges that end up empty. Returns how many ranges it changed or left out
+    static int SharedBlocksRemoved(byte[] cd, out byte[] flat)
+    {
+        flat = cd;
+        if (cd.Length < 0x100) return 0;
+        int n = BP.ReadUInt16LittleEndian(cd.AsSpan(0x0A)), nm = (int)U32(cd, 0x20);
+        var sec = Enumerable.Range(0, 7).Select(k => ((int)U32(cd, 0xC0 + 8 * k), (int)U32(cd, 0xC4 + 8 * k))).ToArray();
+        if (sec.Any(x => x.Item1 + (long)x.Item2 > cd.Length) || sec[0].Item2 != 32 * n || sec[3].Item2 != 16 * nm) return 0;
+        var st = new ulong[nm]; var en = new ulong[nm];
+        for (int k = 0; k < nm; k++)
+        {
+            st[k] = BP.ReadUInt64LittleEndian(cd.AsSpan(sec[3].Item1 + 16 * k)) & 0xFFFF_FFFF_FFFFUL;
+            en[k] = st[k] + (BP.ReadUInt64LittleEndian(cd.AsSpan(sec[3].Item1 + 16 * k + 8)) & 0xFFFF_FFFF_FFFFUL);
+        }
+        var t = new ulong[nm];
+        bool overlap = false;
+        for (int k = 0; k < nm; k++)
+        {
+            t[k] = k == 0 ? st[0] : Math.Max(st[k], t[k - 1]);
+            if (k > 0 && st[k] < en[k - 1]) overlap = true;
+        }
+        if (!overlap) return 0;
+        var keep = new List<int>(); var map = new int[nm]; var newSt = new List<ulong>(); var newEn = new List<ulong>();
+        for (int k = 0; k < nm; k++)
+        {
+            ulong a = t[k], b = k + 1 < nm ? Math.Max(t[k + 1], a) : Math.Max(en[k], a);
+            if (k + 1 < nm && st[k + 1] > en[k]) b = en[k];   // a real gap stays a gap
+            map[k] = b > a ? keep.Count : -1;
+            if (b > a) { keep.Add(k); newSt.Add(a); newEn.Add(b); }
+        }
+        // chunk attributes keep their place; id lists and ranges are rewritten
+        var lists = new List<List<int>>();
+        for (int c = 0; c < n; c++)
+        {
+            int at = sec[0].Item1 + 32 * c, cnt = (int)U32(cd, at + 4), off = (int)U32(cd, at + 0x18);
+            var l = new List<int>();
+            for (int k = 0; k < cnt && sec[1].Item1 + off + 4 * k + 4 <= cd.Length; k++)
+            {
+                int id = (int)U32(cd, sec[1].Item1 + off + 4 * k);
+                if (id < nm && map[id] >= 0) l.Add(map[id]);
+            }
+            lists.Add(l);
+        }
+        static int A16(int v) => (v + 15) & ~15;
+        int s2 = 4 * lists.Sum(l => l.Count), s4 = 16 * keep.Count;
+        int o1 = 0x100, o2 = o1 + sec[0].Item2, o3 = A16(o2 + s2), o4 = A16(o3 + sec[2].Item2), o5 = A16(o4 + s4),
+            o6 = A16(o5 + sec[4].Item2), o7 = A16(o6 + sec[5].Item2), size = A16(o7 + sec[6].Item2);
+        var f = new byte[size];
+        cd.AsSpan(0, 0x100).CopyTo(f);
+        cd.AsSpan(sec[0].Item1, sec[0].Item2).CopyTo(f.AsSpan(o1));
+        cd.AsSpan(sec[2].Item1, sec[2].Item2).CopyTo(f.AsSpan(o3));
+        cd.AsSpan(sec[4].Item1, sec[4].Item2).CopyTo(f.AsSpan(o5));
+        cd.AsSpan(sec[5].Item1, sec[5].Item2).CopyTo(f.AsSpan(o6));
+        cd.AsSpan(sec[6].Item1, sec[6].Item2).CopyTo(f.AsSpan(o7));
+        int lo = 0;
+        for (int c = 0; c < n; c++)
+        {
+            int at = o1 + 32 * c;
+            BP.WriteUInt32LittleEndian(f.AsSpan(at + 4), (uint)lists[c].Count);
+            BP.WriteUInt32LittleEndian(f.AsSpan(at + 0x18), (uint)lo);
+            foreach (int id in lists[c]) { BP.WriteUInt32LittleEndian(f.AsSpan(o2 + lo), (uint)id); lo += 4; }
+        }
+        for (int k = 0; k < keep.Count; k++)
+        {
+            BP.WriteUInt64LittleEndian(f.AsSpan(o4 + 16 * k), newSt[k]);
+            BP.WriteUInt64LittleEndian(f.AsSpan(o4 + 16 * k + 8), newEn[k] - newSt[k]);
+        }
+        BP.WriteUInt32LittleEndian(f.AsSpan(0x10), (uint)size);
+        BP.WriteUInt32LittleEndian(f.AsSpan(0x20), (uint)keep.Count);
+        var offs = new[] { (o1, sec[0].Item2), (o2, s2), (o3, sec[2].Item2), (o4, s4), (o5, sec[4].Item2), (o6, sec[5].Item2), (o7, sec[6].Item2) };
+        for (int k = 0; k < 7; k++)
+        {
+            BP.WriteUInt32LittleEndian(f.AsSpan(0xC0 + 8 * k), (uint)offs[k].Item1);
+            BP.WriteUInt32LittleEndian(f.AsSpan(0xC4 + 8 * k), (uint)offs[k].Item2);
+        }
+        flat = f;
+        return Enumerable.Range(0, nm).Count(k => map[k] < 0 || st[k] != t[k]);
+    }
+
+    // playgo-ficm.dat with a 16-bit chunk id above 255
+    static bool FicmHasWideIds(byte[] f)
+    {
+        for (int o = 0x10; o + 1 < f.Length; o += 2)
+            if (f[o + 1] != 0) return true;
+        return false;
     }
 
     // LibProsperoPkg and the GP5 kits label made-up chunks "Chunk #N"; a game's own set does not

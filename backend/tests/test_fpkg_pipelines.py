@@ -1152,6 +1152,124 @@ def test_unreal_paks_get_playgo_chunks(r: Runner):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_unreal_paks_beyond_255_chunks(r: Runner):
+    # a game can map paks to chunk 530; LibProsperoPkg stopped at 255 chunks, the format allows 1000
+    # (library patch 12). Every chunk needs an extent, also past the 31 languages
+    ini = ("[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+           + "".join(f'+CustomChunkMapping=(Pattern="game/content/paks/pakchunk{n}-ps5.pak",ChunkId={n},Type=Main)\n'
+                     for n in (0, 1, 310, 530))).encode()
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099",
+           "--mode", "kraken", "--kraken-backend", "builtin"]
+    sys.path.insert(0, str(BACKEND))
+    import ps5_repair as _pr
+    src = r.work / "ue_many_src"; out = r.work / "ue_many_out"; x = r.work / "ue_many_x"
+    for d in (src, out, x):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    paks = src / "game" / "content" / "paks"; paks.mkdir(parents=True)
+    make_ue_pak(paks / "pakchunk0-ps5.pak", {"Game/Platforms/PS5/Config/PS5Engine.ini": ini,
+                                              "Game/Content/data.bin": os.urandom(70000)})
+    for n in (1, 310, 530):
+        (paks / f"pakchunk{n}-ps5.pak").write_bytes(os.urandom(339))
+        (paks / f"pakchunk{n}-ps5.ucas").write_bytes(os.urandom(90000))
+    for f in (src / "sce_sys").glob("playgo-*"):
+        f.unlink()
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), *ids])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("ue.many.build", rc == 0 and pkg is not None and "building 531 chunks" in log
+                       and "capped" not in log, "531 chunks for a mapping up to chunk 530", log[-400:]):
+            return
+        mf = r.work / "ue_many.txt"
+        mf.write_text("sce_sys/playgo-chunk.dat\nsce_sys/playgo-ficm.dat\nsce_sys/playgo-hash-table.dat\n", encoding="utf-8")
+        r.run_tool(["extract-inner", str(pkg), str(x), "--members", str(mf)])
+        def pgf(name):
+            f = x / "sce_sys" / name
+            return f.read_bytes() if f.exists() else b""
+        dat = pgf("playgo-chunk.dat")
+        n = struct.unpack_from("<H", dat, 0x0A)[0] if len(dat) > 0x100 else 0
+        head_mask = struct.unpack_from("<Q", dat, 0x38)[0] if n else 0
+        first = struct.unpack_from("<I", dat, 0xC0)[0] if n else 0
+        extents = [struct.unpack_from("<H", dat, first + 32 * i + 4)[0] for i in range(n)]
+        masks = {struct.unpack_from("<Q", dat, first + 32 * i + 0x10)[0] for i in range(n)}
+        # official layout: the chunks the mapping names own ranges, the others are used chunks without any
+        rules = _pr.playgo_format_rules(dat, pgf("playgo-ficm.dat"), pgf("playgo-hash-table.dat"))
+        r.check("ue.many.chunks", n == 531 and all(extents[c] >= 1 for c in (0, 1, 310, 530)) and masks == {head_mask}
+                and sum(1 for e in extents if e) == 4 and not rules["errors"],
+                "531 chunks, the four with files own ranges, every language, the format's rules hold",
+                f"n={n} with-extent={[c for c, e in enumerate(extents) if e]} masks={[hex(m) for m in masks]} {rules}")
+        v = _pr.verdict(_pr.examine(pkg))
+        pg = next((y for y in v["rows"] if y["check"] == "playgo.chunks"), {})
+        r.check("ue.many.package", pg.get("level") == "pass" and v["state"] == "ok",
+                "the package passes Verify PKGs", f"{pg} {v['state']}")
+    finally:
+        for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_unreal_chunk_rules(r: Runner):
+    # which chunk a file goes to: the last matching config line wins (configs put narrow lines after broad
+    # ones), .ucas/.utoc follow their .pak's line, pakchunkN without a line stays at N, the rest is chunk 0
+    ini = ("[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+           '+CustomChunkMapping=(Pattern="game/content/movies/*",ChunkId=3,Type=Main)\n'
+           '+CustomChunkMapping=(Pattern="game/content/movies/intro.*",ChunkId=0,Type=Main)\n'
+           '+CustomChunkMapping=(Pattern="game/content/paks/pakchunk1-ps5.pak",ChunkId=7,Type=Main)\n').encode()
+    src = r.work / "ue_rules"; shutil.rmtree(src, ignore_errors=True)
+    paks = src / "game" / "content" / "paks"; paks.mkdir(parents=True)
+    movies = src / "game" / "content" / "movies"; movies.mkdir(parents=True)
+    make_ue_pak(paks / "pakchunk0-ps5.pak", {"Game/Platforms/PS5/Config/PS5Engine.ini": ini})
+    for name in ("pakchunk1-ps5.pak", "pakchunk1-ps5.ucas", "pakchunk1-ps5.utoc", "pakchunk5-ps5.pak", "pakchunk5-ps5.ucas"):
+        (paks / name).write_bytes(os.urandom(100))
+    for name in ("intro.bk2", "late.bk2"):
+        (movies / name).write_bytes(os.urandom(100))
+    (src / "eboot.bin").write_bytes(os.urandom(100))
+    try:
+        rc, out = r.run_tool(["ue-chunks", str(src)])
+        got = {a["path"]: a["chunk"] for a in json.loads(out).get("assign", [])} if rc == 0 else {}
+        want = {"game/content/movies/late.bk2": 3, "game/content/paks/pakchunk1-ps5.pak": 7,
+                "game/content/paks/pakchunk1-ps5.ucas": 7, "game/content/paks/pakchunk1-ps5.utoc": 7,
+                "game/content/paks/pakchunk5-ps5.pak": 5, "game/content/paks/pakchunk5-ps5.ucas": 5}
+        r.check("ue.rules.assign", got == want and json.loads(out).get("chunks") == 8,
+                "last line wins, companions follow their .pak, pakchunkN stays at N", f"{got} {out[:200]}")
+    finally:
+        shutil.rmtree(src, ignore_errors=True)
+
+
+def test_unreal_tiny_chunks(r: Runner):
+    # small files of several chunks inside one 64 KiB block: the 64 KiB rounding gives every such chunk change a
+    # range that lies inside its neighbours; the build's own check and Verify PKGs must accept that layout
+    ini = ("[/Script/PS5PlatformEditor.PS5TargetSettings]\n" + "".join(
+        f'+CustomChunkMapping=(Pattern="game/content/paks/pakchunk{n}-ps5.pak",ChunkId={n},Type=Main)\n'
+        for n in range(7))).encode()
+    sys.path.insert(0, str(BACKEND))
+    import ps5_repair as _pr
+    src = r.work / "ue_tiny_src"; out = r.work / "ue_tiny_out"
+    for d in (src, out):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    paks = src / "game" / "content" / "paks"; paks.mkdir(parents=True)
+    make_ue_pak(paks / "pakchunk0-ps5.pak", {"Game/Platforms/PS5/Config/PS5Engine.ini": ini,
+                                              "Game/Content/data.bin": os.urandom(70000)})
+    for n in range(1, 7):
+        (paks / f"pakchunk{n}-ps5.pak").write_bytes(os.urandom(300))
+        (paks / f"pakchunk{n}-ps5.ucas").write_bytes(os.urandom(3000))
+    for f in (src / "sce_sys").glob("playgo-*"):
+        f.unlink()
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099", "--mode", "kraken", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        r.check("ue.tiny.build", rc == 0 and pkg is not None and "[FAIL]" not in log and "official layout" in log,
+                "tiny chunks build and pass the build's own check", log[-600:])
+        if pkg is not None:
+            v = _pr.verdict(_pr.examine(pkg))
+            bad = [x for x in v["rows"] if x["level"] == "fail"]
+            r.check("ue.tiny.package", v["state"] == "ok" and not bad, "the package passes Verify PKGs", f"{v['state']} {bad}")
+    finally:
+        for d in (src, out):
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_source_never_lost(r: Runner):
     # the user's original must stay byte for byte until a checked package is in its place: every way a
     # rebuild or a build can go wrong is forced here and the source compared afterwards
@@ -2415,6 +2533,9 @@ def main():
         ("retail keeps the source kernel",  test_retail_keeps_kernel_as_the_source_has_it),
         ("rebuild drops the added kernel",  test_rebuild_drops_the_added_kernel),
         ("unreal paks get PlayGo chunks",   test_unreal_paks_get_playgo_chunks),
+        ("unreal paks beyond 255 chunks",   test_unreal_paks_beyond_255_chunks),
+        ("unreal chunk rules",              test_unreal_chunk_rules),
+        ("unreal tiny chunks",              test_unreal_tiny_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),
         ("planted junk never in an output", test_planted_junk_never_reaches_an_output),
