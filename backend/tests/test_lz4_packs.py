@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import unittest.mock
 import unittest
 from pathlib import Path
 
@@ -240,7 +241,8 @@ def _text(seed: str, n: int) -> bytes:
 
 def _golden_game(root: Path) -> Path:
     (root / "sce_sys").mkdir(parents=True)
-    (root / "sce_sys" / "param.json").write_text('{"titleId": "PPSA99099"}')
+    # bytes only: write_text turns \n into \r\n on Windows and the hashes no longer match
+    (root / "sce_sys" / "param.json").write_bytes(b'{"titleId": "PPSA99099"}')
     (root / "eboot.bin").write_bytes(b"\x7fELF" + bytes(5000))
     (root / "fakelib").mkdir()
     (root / "fakelib" / "libSceAmpr.sprx").write_bytes(b"rt" * 3000)
@@ -252,7 +254,7 @@ def _golden_game(root: Path) -> Path:
     for i in range(3):
         (root / "data" / f"dup{i}.dat").write_bytes(shared + _text("tail", 100) * i)
     (root / "data" / "[odd] name.bin").write_bytes(b"x " * 40000)
-    (root / "data" / "config.json").write_text('{"a": 1}')
+    (root / "data" / "config.json").write_bytes(b'{"a": 1}')
     (root / "data" / "Audio" / "a.wem").write_bytes(_noise("wem", 70000))
     (root / "data" / "Audio" / "noise.raw").write_bytes(_noise("raw", 150000))
     (root / "data" / "half.bin").write_bytes(_noise("half", 30000) + bytes(60000))
@@ -262,12 +264,23 @@ def _golden_game(root: Path) -> Path:
     (root / "data" / "exact64k.bin").write_bytes(_text("exact", 20000)[:65536])
     (root / "Movies" / "intro.bik").write_bytes(_noise("bik", 50000))
     (root / "stream" / "big" / "s.bin").write_bytes(_text("stream", 300000))
-    (root / "mods" / "m.txt").write_text("mod\n")
+    (root / "mods" / "m.txt").write_bytes(b"mod\n")
     (root / "Ü dir" / "ä b.dat").write_bytes(_text("umlaut", 5000))
     (root / "root.dat").write_bytes(b"r" * 50000)
-    for i, p in enumerate(sorted(root.rglob("*"))):
+    # case-sensitive name order everywhere; WindowsPath sorts ignoring case
+    for i, p in enumerate(sorted(root.rglob("*"), key=lambda p: p.relative_to(root).parts)):
         os.utime(p, (_MTIME, _MTIME + i * 37))
     return root
+
+
+def _listing(root: Path) -> str:
+    """sha256 over every file's path, size, mtime and bytes: the fixture itself, apart from any writer"""
+    h = hashlib.sha256()
+    for p in sorted((p for p in root.rglob("*") if p.is_file()), key=lambda p: p.relative_to(root).as_posix()):
+        st = p.stat()
+        h.update(f"{p.relative_to(root).as_posix()}\0{st.st_size}\0{int(st.st_mtime)}\0".encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()
 
 
 _GOLDEN_PROFILES = {
@@ -339,6 +352,7 @@ action = "loose"
 """,
 }
 
+_GOLDEN_LISTING = "3f88e4aa37b06cb079b802c84499d68d092224bf6615d51c00e7b46735d1e685"
 _GOLDEN_INDEX = "e02be40bf3403a2517501fcfa53ea34411464bf0c240e8a570cd660e2fa6fcd0"
 _GOLDEN = {
     "default": {
@@ -393,8 +407,34 @@ class SameBytesAsAmprPack(unittest.TestCase):
         lz4_format.pack(self.root, self.index, out, lz4_format.load_profile(text=text), workers=3)
         return out
 
+    def test_the_game_is_the_same_on_every_system(self):
+        # when this fails, the fixture differs (newlines, mtimes), not the writer
+        self.assertEqual(_listing(self.root), _GOLDEN_LISTING)
+
     def test_ampr_emu_index(self):
         self.assertEqual(hashlib.sha256(self.index.read_bytes()).hexdigest(), _GOLDEN_INDEX)
+
+    def test_walk_order_does_not_matter(self):
+        real = os.walk
+
+        def shuffled(top, *a, **k):
+            # another file system's order: reversed, upper case first
+            for d, dirs, files in real(top, *a, **k):
+                dirs.sort(key=lambda n: (n.swapcase(), n), reverse=True)
+                yield d, dirs, sorted(files, key=lambda n: (n.swapcase(), n), reverse=True)
+        out = self.d / "shuffled.index"
+        with unittest.mock.patch.object(ampr_index.os, "walk", shuffled):
+            ampr_index.build(self.root, out, warn=lambda _m: None)
+        self.assertEqual(hashlib.sha256(out.read_bytes()).hexdigest(), _GOLDEN_INDEX)
+
+    def test_windows_separators_in_the_index_give_the_same_packs(self):
+        rows = [ampr_index.Entry(e.path.replace("/", "\\"), e.size, e.mtime)
+                for e in ampr_index.parse(self.index.read_bytes())]
+        index = self.d / "backslash.index"
+        index.write_bytes(ampr_index.to_bytes(rows))
+        out = self.d / "backslash"
+        lz4_format.pack(self.root, index, out, lz4_format.load_profile(text=_GOLDEN_PROFILES["streaming"]), workers=2)
+        self.assertEqual(_hashes(out), _GOLDEN["streaming"])
 
     def test_every_profile(self):
         for name in _GOLDEN_PROFILES:
