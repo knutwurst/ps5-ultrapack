@@ -6,7 +6,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using LibProsperoPkg.PFS;
+using LibUltraPkg.PFS;
 
 namespace PkgTool;
 
@@ -30,12 +30,12 @@ static class PlayGoLayout
         chunkCount = chunks;
         captured = null;
         Last = null;
-        LibProsperoPkg.Util.SourceHooks.PlayGo = Hook;
+        LibUltraPkg.Util.SourceHooks.PlayGo = Hook;
     }
 
     public static void Disable()
     {
-        LibProsperoPkg.Util.SourceHooks.PlayGo = null;
+        LibUltraPkg.Util.SourceHooks.PlayGo = null;
         chunkOf = null;
         captured = null;
     }

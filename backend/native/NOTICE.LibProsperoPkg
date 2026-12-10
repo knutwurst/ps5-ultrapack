@@ -51,16 +51,17 @@ combination above.
 This copy
 ------------------------------------------------------------------------
 
-PS5 UltraPack builds LibProsperoPkg from source, in
-backend/native/src/LibProsperoPkg/. It is a fork of LibProsperoPkg 1.2.0,
+PS5 UltraPack builds LibProsperoPkg from source as LibUltraPkg, in
+backend/native/src/LibUltraPkg/. It is a fork of LibProsperoPkg 1.2.0,
 build a3ee4c1a (drakmor's 1.2.0 line, https://github.com/drakmor/LibProsperoPkg,
 of SvenGDK's https://github.com/SvenGDK/LibProsperoPKG), with substantial
-changes. The source of that build is not public: 25 files come unchanged
+changes. The source of that build is not public: 25 files come
 from drakmor's branch feature/full-ppr-pkg-roundtrip, commit
 5e26c8ae65f4b3cf88dcc7c84226ea9718c38e5e, the rest was recovered from the
 1.2.0 assembly. Modified by Knutwurst, 2026 (as IL patches from 2026-10-05,
 as source from 2026-12-10); the changes are listed in
-backend/native/src/LibProsperoPkg/CHANGES.md and marked in the code.
+backend/native/src/LibUltraPkg/CHANGES.md. Each file names the upstream
+work it derives from in its header.
 The paths above that start with src/LibProsperoPkg/ name files of the
 upstream repository; in this copy most of them are split into one file
-per type.
+per type, and the namespace is LibUltraPkg.

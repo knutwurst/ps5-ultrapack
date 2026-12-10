@@ -39,16 +39,16 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
   <ItemGroup>
-    <!-- LibProsperoPkg (GPL-3.0-or-later): this project's fork of 1.2.0 build a3ee4c1a, built
-         from source, see ../LibProsperoPkg/README.md. -->
-    <ProjectReference Include="..\LibProsperoPkg\LibProsperoPkg.csproj" />
+    <!-- LibUltraPkg (GPL-3.0-or-later): this project's fork of LibProsperoPkg 1.2.0 build a3ee4c1a,
+         built from source, see ../LibUltraPkg/README.md. -->
+    <ProjectReference Include="..\LibUltraPkg\LibUltraPkg.csproj" />
     <!-- The exact NuGet versions LibProsperoPkg 1.2.0 was compiled against
          (assembly versions 2.3.0 / 8.4.0 / 14.15.0). -->
     <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
     <PackageReference Include="CommunityToolkit.HighPerformance" Version="8.4.0" />
     <!-- Magick.NET is what converts sce_sys/icon0.png to the sce_sys/icon0.dds
          CNT entry the console needs to launch the app (verified against a
-         reference package that starts on FW 11.60). LibProsperoPkg fails
+         reference package that starts on FW 11.60). The library fails
          silently if the assembly is absent — the .pkg builds, installs, but
          does not launch. Ships as ~30 MB of the tool (managed + native). -->
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="14.15.0" />

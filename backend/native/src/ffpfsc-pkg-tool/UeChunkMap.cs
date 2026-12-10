@@ -196,12 +196,12 @@ static class UeChunkMap
     public static Result FromPackage(string pkg, string passcode)
     {
         using var img = new InnerImage(pkg, passcode, cacheBlockSize: 1 << 20, cacheBlocks: 16);
-        var files = new Dictionary<string, LibProsperoPkg.PFS.PfsReader.File>(StringComparer.Ordinal);
-        var dirs = new List<LibProsperoPkg.PFS.PfsReader.Dir> { img.Pfs.GetURoot() };
+        var files = new Dictionary<string, LibUltraPkg.PFS.PfsReader.File>(StringComparer.Ordinal);
+        var dirs = new List<LibUltraPkg.PFS.PfsReader.Dir> { img.Pfs.GetURoot() };
         dirs.AddRange(img.AllDirs());
         foreach (var d in dirs)
             foreach (var c in d.children)
-                if (c is LibProsperoPkg.PFS.PfsReader.File f) files[img.RelativePath(f)] = f;
+                if (c is LibUltraPkg.PFS.PfsReader.File f) files[img.RelativePath(f)] = f;
         return Find(files.Select(kv => (kv.Key, kv.Value.size)),
                     rel => files.TryGetValue(rel, out var f) ? (off, len) => img.ReadFileRange(f, off, len) : null);
     }
@@ -212,12 +212,12 @@ static class UeChunkMap
         var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Select(f => (rel: Path.GetRelativePath(root, f).Replace('\\', '/'), full: f))
             .Where(x => !FsJunk.PathHasJunk(x.rel))
-            .Select(x => (x.rel, size: LibProsperoPkg.Util.SourceHooks.LengthOf(new FileInfo(x.full))))
+            .Select(x => (x.rel, size: LibUltraPkg.Util.SourceHooks.LengthOf(new FileInfo(x.full))))
             .ToList();
         return Find(files, rel => (off, len) =>
         {
             var full = Path.Combine(root, rel);
-            using var s = LibProsperoPkg.Util.SourceHooks.TryOpen(full) ?? File.OpenRead(full);
+            using var s = LibUltraPkg.Util.SourceHooks.TryOpen(full) ?? File.OpenRead(full);
             s.Seek(off, SeekOrigin.Begin);
             var buf = new byte[len];
             int got = 0;

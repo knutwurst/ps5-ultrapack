@@ -6,10 +6,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using LibProsperoPkg;
-using LibProsperoPkg.PFS;
-using LibProsperoPkg.PKG;
-using LibProsperoPkg.PlayGo;
+using LibUltraPkg;
+using LibUltraPkg.PFS;
+using LibUltraPkg.PKG;
+using LibUltraPkg.PlayGo;
 
 namespace PkgTool;
 

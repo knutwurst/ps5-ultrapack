@@ -16,8 +16,8 @@ static class EncoderCheck
     // byte[] Encode(byte[] data, int level) -> the payload OodleKrakenEncoder writes, or null
     static Func<byte[], int, byte[]?> Bind()
     {
-        var asm = typeof(LibProsperoPkg.PFS.Compression.ProsperoNapsImage).Assembly;
-        var enc = asm.GetType("LibProsperoPkg.PFS.Compression.Oodle.OodleKrakenEncoder", true)!;
+        var asm = typeof(LibUltraPkg.PFS.Compression.ProsperoNapsImage).Assembly;
+        var enc = asm.GetType("LibUltraPkg.PFS.Compression.Oodle.OodleKrakenEncoder", true)!;
         var m = enc.GetMethods(BindingFlags.Public | BindingFlags.Static).First(x => x.Name == "EncodeBlock"
             && x.GetParameters().Select(p => p.ParameterType.Name).SequenceEqual(new[] { "ReadOnlySpan`1", "Boolean", "Int32", "Boolean", "Boolean" }));
         var nullable = m.ReturnType;                        // Nullable<EncodedBlock>
@@ -67,7 +67,7 @@ static class EncoderCheck
         // real Kraken spans only: not stored raw, not shuffled, not the tiny constant ones
         var pool = img.Plan.Spans.Where(s => s.ShuffleIndex == 0 && s.KdePredictor == 0 && s.CompressedLength > 64
                                              && s.CompressedLength < s.UncompressedLength).ToList();
-        var pick = new List<LibProsperoPkg.PFS.Compression.ProsperoNapsSpan>();
+        var pick = new List<LibUltraPkg.PFS.Compression.ProsperoNapsSpan>();
         for (int k = 0; k < samples && pool.Count > 0; k++)
             pick.Add(pool[(int)((long)k * pool.Count / samples)]);
         pick = pick.Distinct().ToList();

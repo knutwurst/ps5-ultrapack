@@ -163,7 +163,7 @@ internal static class AmprIndex
             string lower = indexed.ToLowerInvariant();
             if (lower == "/app0/ampr_commands.bin" || lower == "/app0/apr_emu.log") continue;
             if (packageView && PackageTimeFiles.Contains(lower)) continue;
-            // what LibProsperoPkg leaves out of every package must not be indexed either
+            // what LibUltraPkg leaves out of every package must not be indexed either
             if (packageView && (lower.StartsWith("/app0/decrypted/", StringComparison.Ordinal)
                                 || lower.EndsWith(".gp4", StringComparison.Ordinal) || lower.EndsWith(".gp5", StringComparison.Ordinal)
                                 || lower == "/app0/sce_sys/ext_info.dat"
@@ -188,7 +188,7 @@ internal static class AmprIndex
             var keyStr = Convert.ToHexString(key);
             if (!seen.Add(keyStr)) continue;   // case-insensitive collision: keep the first
             long mtime = new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeSeconds();
-            long size = LibProsperoPkg.Util.SourceHooks.LengthOf(fi);   // a stand-in has the size of its file in the image
+            long size = LibUltraPkg.Util.SourceHooks.LengthOf(fi);   // a stand-in has the size of its file in the image
             if (_finalSize != null) size = _finalSize(rel, full, size);
             rows.Add(new Row(size, mtime, indexed, key));
         }

@@ -7,8 +7,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using LibProsperoPkg.PFS;
-using LibProsperoPkg.Util;
+using LibUltraPkg.PFS;
+using LibUltraPkg.Util;
 
 namespace PkgTool;
 
@@ -236,7 +236,7 @@ internal sealed class SourceImage : IDisposable
         var fs = new FileStream(image, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         try
         {
-            var outer = new PfsReader(new LibProsperoPkg.Util.StreamReader(fs, 0), 0, null, null, null, 0, false);
+            var outer = new PfsReader(new LibUltraPkg.Util.StreamReader(fs, 0), 0, null, null, null, 0, false);
             var files = outer.GetAllFiles().ToList();
             PfsReader inner = outer;
             if (files.Count == 1 && files[0].FullName.EndsWith(".ffpfs", StringComparison.OrdinalIgnoreCase))

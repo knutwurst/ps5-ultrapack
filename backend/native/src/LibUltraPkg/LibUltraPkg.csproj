@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- LibUltraPkg: this project's fork of LibProsperoPkg 1.2.0 (build a3ee4c1a), see README.md. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>LibUltraPkg</AssemblyName>
+    <RootNamespace>LibUltraPkg</RootNamespace>
+    <LangVersion>13.0</LangVersion>
+    <Nullable>annotations</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CheckForOverflowUnderflow>false</CheckForOverflowUnderflow>
+    <IsTrimmable>false</IsTrimmable>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+    <DebugType>None</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- the names the library looks its data up by -->
+    <EmbeddedResource Include="Resources\LibUltraPkg.PKG.SonyMetadataRoot05.pem" LogicalName="LibUltraPkg.PKG.SonyMetadataRoot05.pem" />
+    <EmbeddedResource Include="Resources\LibUltraPkg.Keys.Data.pkg_meta_rsa_key.pem" LogicalName="LibUltraPkg.Keys.Data.pkg_meta_rsa_key.pem" />
+    <EmbeddedResource Include="Resources\LibUltraPkg.Keys.Data.passcode.bin" LogicalName="LibUltraPkg.Keys.Data.passcode.bin" />
+    <EmbeddedResource Include="Resources\LibUltraPkg.Keys.Data.mount_image.bin" LogicalName="LibUltraPkg.Keys.Data.mount_image.bin" />
+    <EmbeddedResource Include="Resources\LibUltraPkg.Keys.Data.token.hex" LogicalName="LibUltraPkg.Keys.Data.token.hex" />
+    <EmbeddedResource Include="Resources\LibUltraPkg.PlayGo.Data.right.sprx" LogicalName="LibUltraPkg.PlayGo.Data.right.sprx" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- the versions 1.2.0 was compiled against -->
+    <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
+    <PackageReference Include="CommunityToolkit.HighPerformance" Version="8.4.0" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="14.15.0" />
+  </ItemGroup>
+</Project>

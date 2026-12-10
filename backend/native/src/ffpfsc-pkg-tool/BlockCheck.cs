@@ -5,7 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
-using LibProsperoPkg.PKG;
+using LibUltraPkg.PKG;
 
 // Every 64 KiB block of the outer image against its digest in imagedigs.dat. VerifyPackageFull
 // skips this step whenever a quick check fails, a foreign header signature included, so the
@@ -43,9 +43,9 @@ static class BlockCheck
     {
         var t = typeof(ProsperoPackageArchive);
         var m = t.GetMethod("VerifyOuterImageDigests", BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new MissingMethodException("LibProsperoPkg has no VerifyOuterImageDigests");
-        var issueType = t.Assembly.GetType("LibProsperoPkg.PKG.ProsperoPackageVerificationIssue")
-            ?? throw new MissingMemberException("LibProsperoPkg has no ProsperoPackageVerificationIssue");
+            ?? throw new MissingMethodException("LibUltraPkg has no VerifyOuterImageDigests");
+        var issueType = t.Assembly.GetType("LibUltraPkg.PKG.ProsperoPackageVerificationIssue")
+            ?? throw new MissingMemberException("LibUltraPkg has no ProsperoPackageVerificationIssue");
         var issues = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(issueType))!;
         int workers = Math.Clamp(Environment.ProcessorCount, 1, 8);
         long verified;

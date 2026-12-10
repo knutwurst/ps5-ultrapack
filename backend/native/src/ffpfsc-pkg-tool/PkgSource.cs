@@ -9,9 +9,9 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using LibProsperoPkg.PFS;
-using LibProsperoPkg.PFS.Compression;
-using LibProsperoPkg.Util;
+using LibUltraPkg.PFS;
+using LibUltraPkg.PFS.Compression;
+using LibUltraPkg.Util;
 
 namespace PkgTool;
 

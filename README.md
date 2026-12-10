@@ -126,7 +126,7 @@ python3 backend/cli.py <game folder> <out>/Game.exfat --to exfat --lz4 [--lz4-pr
 
 ## Building `.pkg` files
 
-The app builds PS5 debug fake packages natively, without Wine or Sony's DLL. It builds on SvenGDK's LibProsperoPkg, in the form of drakmor's 1.2.0 fork, inside a .NET tool that ships with the app. The library is built from source in this repo: a fork of LibProsperoPkg with substantial changes (`backend/native/src/LibProsperoPkg/`). Where the library deviates from how official packages are built, the tool does it itself: it writes the PlayGo tables with up to 1000 chunks, every file in its own chunk and 16-bit chunk ids, and it checks every package against the rules of the format.
+The app builds PS5 debug fake packages natively, without Wine or Sony's DLL. It builds on SvenGDK's LibProsperoPkg, in the form of drakmor's 1.2.0 fork, inside a .NET tool that ships with the app. The library is built from source in this repo as LibUltraPkg: a fork of LibProsperoPkg with substantial changes (`backend/native/src/LibUltraPkg/`). Where the library deviates from how official packages are built, the tool does it itself: it writes the PlayGo tables with up to 1000 chunks, every file in its own chunk and 16-bit chunk ids, and it checks every package against the rules of the format.
 
 I've tested this on a retail PS5 on firmware 11.60 with kstuff-lite: both homebrew and a retail game built this way install and launch, and the game keeps its saves. Which firmware a package runs on depends on the jailbreak, not on the builder.
 
@@ -279,7 +279,7 @@ This isn't a fork, but it builds on a lot of other people's work. Thanks to:
 
 - [Bizkut](https://github.com/bizkut/ps5-ffpfs-cli) for ps5-ffpfs-cli. `backend/cli.py` started out as its backend wrapper.
 - [PSBrew](https://github.com/PSBrew/MkPFS) for MkPFS, which does the PFS images and compression (bundled, 1.0.0).
-- [SvenGDK](https://github.com/SvenGDK/LibProsperoPKG) for LibProsperoPkg, used for building and reading `.pkg` files, and [drakmor](https://github.com/drakmor/LibProsperoPkg) for the fork (1.2.0) that UltraPack's own fork in `backend/native/src/LibProsperoPkg/` is based on. My tool around it and its PlayGo writer are in `backend/native/src/ffpfsc-pkg-tool/`.
+- [SvenGDK](https://github.com/SvenGDK/LibProsperoPKG) for LibProsperoPkg, used for building and reading `.pkg` files, and [drakmor](https://github.com/drakmor/LibProsperoPkg) for the fork (1.2.0) that LibUltraPkg, UltraPack's own fork in `backend/native/src/LibUltraPkg/`, is based on. My tool around it and its PlayGo writer are in `backend/native/src/ffpfsc-pkg-tool/`.
 - [maxton](https://github.com/maxton/LibOrbisPkg) for LibOrbisPkg, which reads and edits PS4 packages here and on which parts of LibProsperoPkg are built.
 - The ps5-payload-dev / flatz lineage for `make_fself` (BSD-3).
 - RARLAB for [UnRAR](https://www.rarlab.com/), vendored as C++ source for the RAR module.
@@ -299,13 +299,13 @@ The details, including trademark notes, are in [`NOTICES.md`](NOTICES.md). Short
 - My own code (the GUI, the Python wrappers, the C# wrapper around LibProsperoPkg, tests and build scripts) is **GPL-3.0-or-later**, see [`LICENSE`](LICENSE). Additional terms under section 7 of the GPL apply, see [`NOTICE`](NOTICE): forks are welcome, but they have to keep my copyright notices and the attribution on the About page, and say that they are a modified version of PS5 UltraPack. Versions up to and including 2.4.1 were MIT and stay MIT.
 - trongio's Linux build, RAM for temp and backport fix (#9, #10) came in under **MIT**, see `NOTICE`.
 - MkPFS 1.0.0 is **GPL-3.0-or-later** ([`backend/mkpfs/LICENSE`](backend/mkpfs/LICENSE)).
-- LibProsperoPkg is **GPL-3.0-or-later** ([`backend/native/LICENSE.LibProsperoPkg`](backend/native/LICENSE.LibProsperoPkg)), and so are my changes to it in `backend/native/src/LibProsperoPkg/`.
+- LibProsperoPkg is **GPL-3.0-or-later** ([`backend/native/LICENSE.LibProsperoPkg`](backend/native/LICENSE.LibProsperoPkg)), and so is LibUltraPkg, my fork of it in `backend/native/src/LibUltraPkg/`.
 - The UnRAR sources are under the **UnRAR license**: free for extraction, but they may not be used to build a RAR-compatible compressor ([`backend/unrar/license.txt`](backend/unrar/license.txt)).
 - ampr-emu-ng's runtime `libSceAmpr.sprx` for LZ4 and zstd packs is **GPL-3.0-or-later** (quer3q). It is fetched by `FETCH_AMPR_EMU.sh` with a pinned SHA-256, and its source archive is attached to every release.
 - `make_fself.py` is **BSD-3-Clause**, attribution in the file header.
 - Bizkut's ps5-ffpfs-cli has no license file. `backend/cli.py` started from it and has been mostly rewritten. I don't claim a license for what's left of the original code; the GPL covers my changes. See `NOTICES.md`.
 
-The compiled app is distributed under **GPL-3.0-or-later**. For my own code, `NOTICE` grants an additional permission to combine it with UnRAR, whose license isn't GPL-compatible. Everything needed to rebuild them is in this repo, including the source of LibProsperoPkg as the app uses it, with its provenance and every change (`backend/native/src/LibProsperoPkg/README.md` and `CHANGES.md`).
+The compiled app is distributed under **GPL-3.0-or-later**. For my own code, `NOTICE` grants an additional permission to combine it with UnRAR, whose license isn't GPL-compatible. Everything needed to rebuild them is in this repo, including the source of LibUltraPkg, the fork of LibProsperoPkg the app uses, with its provenance and every change (`backend/native/src/LibUltraPkg/README.md` and `CHANGES.md`).
 
 Not affiliated with Sony Interactive Entertainment. "PlayStation" and "PS5" are their trademarks and are only used to name the console and formats this tool works with. The app processes files you provide. It doesn't decrypt or distribute any Sony content, firmware, keys or executables, and it's your responsibility to only use it with content you have the right to use (your own game dumps, homebrew you're allowed to redistribute).
 

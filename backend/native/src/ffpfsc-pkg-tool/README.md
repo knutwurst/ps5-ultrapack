@@ -6,8 +6,8 @@ that the app calls for everything fPKG: `build`, `extract-inner`,
 `extract-outer`, `list-inner`, `inspect`, `validate`, `version`. This folder holds the part
 I wrote:
 
-- `Program.cs` — the command-line wrapper around LibProsperoPkg (this project's fork of 1.2.0 in
-  `../LibProsperoPkg/`): argument
+- `Program.cs` — the command-line wrapper around LibUltraPkg (this project's fork of LibProsperoPkg
+  1.2.0 in `../LibUltraPkg/`): argument
   parsing, the `[PHASE]`/progress lines the GUI translates, the `validate` checklist, the
   staging of every build (a hard-link mirror next to the source folder, or in `--temp`;
   a copy into `--temp` only when the source volume takes no hard links, announced by a
@@ -22,7 +22,7 @@ I wrote:
   `extract-inner --members` (see below).
 - `PkgSource.cs` — `build <old.pkg> <out-dir>` reads a PS5 package in place instead of unpacking
   it, and hands the Kraken blocks of unchanged data back to the encoder (change 9 in
-  `../LibProsperoPkg/CHANGES.md`); `--no-block-reuse` compresses everything again.
+  `../LibUltraPkg/CHANGES.md`); `--no-block-reuse` compresses everything again.
 - `Ps4.cs` — `ps4-list` and `ps4-extract` for PS4 packages (title ids CUSA…), read with the
   vendored LibOrbisPkg in `../LibOrbisPkg/` (LGPL-3). Only fake packages open (the library's fake
   keyset recovers their PFS key); the package-header entries (param.sfo, icon0.png, …) are listed
@@ -37,7 +37,7 @@ I wrote:
   update records the base's content digest (general digest slot 10) and game digest (slot 12);
   both are rewritten and the entry digest, the header hashes and the fake signature recomputed.
 - `build --keystone FILE` puts FILE (96 bytes) into the stage as `sce_sys/keystone` instead of the
-  source's. LibProsperoPkg keeps a present keystone and makes one from the passcode only when
+  source's. LibUltraPkg keeps a present keystone and makes one from the passcode only when
   there is none; that one depends on the passcode alone, not on the content id.
 - `Ps4Sfo.cs` — `ps4-sfo <pkg> --set KEY=VALUE [--set ...] [--undo FILE]` changes values of a PS4
   package's param.sfo entry in place (strings that fit their field, integers) and rewrites the param
@@ -54,12 +54,12 @@ reflection-based System.Text.Json off and crashed the anonymous types the comman
   the native ImageMagick library next to the executable rather than bundled (a bundled
   one is unpacked into `~/.net/ffpfsc-pkg-tool/<hash>/` on first run, a new ~27 MB folder
   per build that nothing removes; the tool deletes folders left by older builds), no trimming (Magick.NET's Prospero-facing path is reflection-driven; trimming pruned
-  the types the DDS conversion needs). Magick.NET is required — LibProsperoPkg calls it
+  the types the DDS conversion needs). Magick.NET is required — LibUltraPkg calls it
   to convert `sce_sys/icon0.png` into the `sce_sys/icon0.dds` CNT entry the console needs
   to launch the app; without the DDS, an fPKG installs but never starts (CE-100096-6 /
   CE-100022-5). Adds ~30 MB (mostly the native library), unavoidable.
 
-The fPKG logic itself is LibProsperoPkg, which is GPL-3.0-or-later; see
+The fPKG logic itself is LibUltraPkg, a fork of LibProsperoPkg, which is GPL-3.0-or-later; see
 `../../LICENSE.LibProsperoPkg`, `../../NOTICE.LibProsperoPkg` and `../../NOTICE.fpkg`.
 Because the published binary contains it, the binary is a GPL-3 work — which is why this
 source is kept in the repo.
@@ -67,10 +67,10 @@ source is kept in the repo.
 ## Rebuilding
 
 1. Install a .NET SDK (9 or newer; 10.0.400 was used).
-2. Nothing to fetch. LibProsperoPkg is built from source with the tool, from
-   `../LibProsperoPkg/` (a project reference; its provenance and changes are in its
+2. Nothing to fetch. LibUltraPkg is built from source with the tool, from
+   `../LibUltraPkg/` (a project reference; its provenance and changes are in its
    `README.md` and `CHANGES.md`). Every other dependency is a NuGet package pinned in
-   `PkgTool.csproj` and `../LibProsperoPkg/LibProsperoPkg.csproj` (BCnEncoder.Net 2.3.0,
+   `PkgTool.csproj` and `../LibUltraPkg/LibUltraPkg.csproj` (BCnEncoder.Net 2.3.0,
    CommunityToolkit.HighPerformance 8.4.0, Magick.NET-Q8-AnyCPU 14.15.0 including the
    native ImageMagick library); the publish step restores them.
 3. From the repository root, build and install both files into `backend/native/`:
@@ -90,12 +90,12 @@ source is kept in the repo.
    FFPFSC_PKG_TOOL=/path/to/out/ffpfsc-pkg-tool python backend/tests/test_fpkg_pipelines.py
    ```
 
-`bin/`, `obj/` and `out/` are ignored by git here and in `../LibProsperoPkg/`, and so are the two built files in `backend/native/`.
+`bin/`, `obj/` and `out/` are ignored by git here and in `../LibUltraPkg/`, and so are the two built files in `backend/native/`.
 
 ## Browsing a package: `list-inner` and `extract-inner --members`
 
 The PFS browser needs the tree of a package and a few members out of it without unpacking
-100 GB first. LibProsperoPkg's `ExtractInnerFiles` cannot do that: it decrypts the outer
+100 GB first. LibUltraPkg's `ExtractInnerFiles` cannot do that: it decrypts the outer
 PFS to a temp file, NAPS-decodes the complete inner image to a second temp file, and only
 then reads the directory. The two commands below chain the library's public random-access
 pieces instead (`InnerImage.cs`):

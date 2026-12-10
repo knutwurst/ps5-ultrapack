@@ -7,10 +7,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using LibProsperoPkg.PFS;
-using LibProsperoPkg.PFS.Compression;
-using LibProsperoPkg.PKG;
-using LibProsperoPkg.Util;
+using LibUltraPkg.PFS;
+using LibUltraPkg.PFS.Compression;
+using LibUltraPkg.PKG;
+using LibUltraPkg.Util;
 
 namespace PkgTool;
 
@@ -69,7 +69,7 @@ internal sealed class InnerImage : IDisposable
 
             if (seed.AsSpan().SequenceEqual(ProsperoOuterPfsBuilder.PlaintextNoAuthSeedMarker))
             {
-                _outerReader = new LibProsperoPkg.Util.StreamReader(new SubStream(_fs, map.OuterPfsOffset, map.OuterPfsSize), 0);
+                _outerReader = new LibUltraPkg.Util.StreamReader(new SubStream(_fs, map.OuterPfsOffset, map.OuterPfsSize), 0);
             }
             else
             {

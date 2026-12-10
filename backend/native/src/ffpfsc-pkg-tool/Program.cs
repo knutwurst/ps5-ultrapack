@@ -10,20 +10,20 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using BP = System.Buffers.Binary.BinaryPrimitives;
-using LibProsperoPkg;
-using LibProsperoPkg.Content;
-using LibProsperoPkg.PFS;
-using LibProsperoPkg.PKG;
-using LibProsperoPkg.PlayGo;
+using LibUltraPkg;
+using LibUltraPkg.Content;
+using LibUltraPkg.PFS;
+using LibUltraPkg.PKG;
+using LibUltraPkg.PlayGo;
 
 namespace PkgTool;
 
-// ffpfsc-pkg-tool: thin CLI over drakmor's LibProsperoPkg for fPKG extract, inspect, build
+// ffpfsc-pkg-tool: thin CLI over LibUltraPkg (this project's fork of LibUltraPkg) for fPKG extract, inspect, build
 
 internal static partial class Program
 {
     const string ToolVersion = "2.8.1";
-    // the PlayGo format allows 1..1000 chunks; library patch 12 lifts LibProsperoPkg's 255 to that
+    // the PlayGo format allows 1..1000 chunks; LibUltraPkg stopped at 255, LibUltraPkg allows all of them
     const int MaxPlayGoChunks = 1000;
 
     static int Main(string[] args)
@@ -131,7 +131,7 @@ internal static partial class Program
         Console.WriteLine("      --playgo-chunks <1..1000>    chunk count when the builder generates the PlayGo set (default 1). A source");
         Console.WriteLine("                                   sce_sys/playgo-chunk.dat overrides it: its chunk and scenario counts, file");
         Console.WriteLine("                                   assignments, labels and languages are kept, the image ranges are rebuilt.");
-        Console.WriteLine("      --layout-pass on|off         LibProsperoPkg's inner-image layout pass (outer block coalescing + relocation");
+        Console.WriteLine("      --layout-pass on|off         LibUltraPkg's inner-image layout pass (outer block coalescing + relocation");
         Console.WriteLine("                                   alignment adjustment; default on). off = the layout of the 1.1.x builds");
         Console.WriteLine("      --parallelism <n> / -j <n>   Kraken and outer-PFS workers (default 0 = one per core)");
         Console.WriteLine("      --fake-sign / --no-fake-sign fake-sign raw ELFs in source before packing (default ON; idempotent)");
@@ -181,7 +181,7 @@ internal static partial class Program
         var name = asm.GetName();
         Console.WriteLine("ffpfsc-pkg-tool " + ToolVersion);
         var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        Console.WriteLine($"LibProsperoPkg: {name.Name} v{name.Version}" + (info != null ? $" ({info})" : ""));
+        Console.WriteLine($"Library: {name.Name} v{name.Version}" + (info != null ? $" ({info})" : ""));
         Console.WriteLine($".NET: {Environment.Version}");
         Console.WriteLine($"Host: {Environment.OSVersion.Platform} {Environment.OSVersion.Version} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})");
         Console.WriteLine($"SHA3-256 (System): {System.Security.Cryptography.SHA3_256.IsSupported}");
@@ -895,7 +895,7 @@ internal static partial class Program
                 uint magic = ms.Length < 4 ? 0u : (uint)(head[0] | (head[1] << 8) | (head[2] << 16) | (head[3] << 24));
                 Ok("inner.decode", $"eboot.bin read through the PFS ({eboot.size:N0} bytes)");
                 // 0xEEF51454 = fake-self (MakeFself, Sony SELFs). 0x1D3D154F is the PS4 magic that backport
-                // tools write; LibProsperoPkg turns it into the PS5 one when it builds (rewriteMagic), a package
+                // tools write; LibUltraPkg turns it into the PS5 one when it builds (rewriteMagic), a package
                 // built elsewhere keeps it. Whether a console starts such a package is not known: a warning
                 if      (magic == 0xEEF51454u) Ok("eboot.magic", "SCE fake-self (0xEEF51454) — good");
                 else if (magic == 0x1D3D154Fu) Warn("eboot.magic", "PS4-style SELF magic (0x1D3D154F) as backport tools write it; a package built by this app gets the PS5 magic, this one was built elsewhere");
@@ -1834,12 +1834,12 @@ internal static partial class Program
             bool discardPlayGo = playgoPresent.Intersect(playgoCoreNames).Any() && (regenPlayGo || playgoBad.Count > 0 || playgoOutOfRange || pakChunksRaised);
             if (discardPlayGo)
                 Console.Error.WriteLine(playgoBad.Count > 0
-                    ? $"  [playgo] prepared set is CORRUPT — {string.Join(", ", playgoBad)}; discarding all {playgoPresent.Length} file(s) so LibProsperoPkg regenerates a consistent {opts.PlayGoChunkCount}-chunk set"
+                    ? $"  [playgo] prepared set is CORRUPT — {string.Join(", ", playgoBad)}; discarding all {playgoPresent.Length} file(s) so LibUltraPkg regenerates a consistent {opts.PlayGoChunkCount}-chunk set"
                     : pakChunksRaised && !regenPlayGo
-                    ? $"  [playgo] prepared set has fewer chunks than the game's pak files need; discarding it ({playgoPresent.Length} file(s)) so LibProsperoPkg regenerates {opts.PlayGoChunkCount} chunk(s)"
+                    ? $"  [playgo] prepared set has fewer chunks than the game's pak files need; discarding it ({playgoPresent.Length} file(s)) so LibUltraPkg regenerates {opts.PlayGoChunkCount} chunk(s)"
                     : regenPlayGo
-                    ? $"  [playgo] --regen-playgo: discarding prepared set ({playgoPresent.Length} file(s)); LibProsperoPkg will regenerate {opts.PlayGoChunkCount} chunk(s)"
-                    : $"  [playgo] discarding prepared set ({playgoPresent.Length} file(s)); LibProsperoPkg will regenerate {opts.PlayGoChunkCount} chunk(s)");
+                    ? $"  [playgo] --regen-playgo: discarding prepared set ({playgoPresent.Length} file(s)); LibUltraPkg will regenerate {opts.PlayGoChunkCount} chunk(s)"
+                    : $"  [playgo] discarding prepared set ({playgoPresent.Length} file(s)); LibUltraPkg will regenerate {opts.PlayGoChunkCount} chunk(s)");
 
             // non-JSON sce_sys/*.json is a mislabeled dump leftover, drop it
             var badJson = Directory.Exists(srcSceSys)
@@ -1862,7 +1862,7 @@ internal static partial class Program
             foreach (var m in Directory.EnumerateFiles(effectiveSource, "*", SearchOption.AllDirectories)
                          .Where(f => !FsJunk.PathHasJunk(Path.GetRelativePath(effectiveSource, f)))
                          .Where(f => f.EndsWith(".prx", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".sprx", StringComparison.OrdinalIgnoreCase))
-                         .Where(f => { try { return LibProsperoPkg.Util.SourceHooks.LengthOf(new FileInfo(f)) == 0; } catch { return false; } }))
+                         .Where(f => { try { return LibUltraPkg.Util.SourceHooks.LengthOf(new FileInfo(f)) == 0; } catch { return false; } }))
                 Console.Error.WriteLine($"[warn] {Path.GetRelativePath(effectiveSource, m).Replace('\\', '/')} is an empty file (truncated copy?); a game that loads it will crash");
 
             // the dump against the original package's file list, when the dump still has it
@@ -1872,7 +1872,7 @@ internal static partial class Program
                 var dumpFiles = Directory.EnumerateFiles(effectiveSource, "*", SearchOption.AllDirectories)
                     .Select(f =>
                     {
-                        long n = LibProsperoPkg.Util.SourceHooks.Length?.Invoke(f) ?? -1;
+                        long n = LibUltraPkg.Util.SourceHooks.Length?.Invoke(f) ?? -1;
                         return (Path.GetRelativePath(effectiveSource, f), n >= 0 ? n : new FileInfo(f).Length);
                     }).ToList();
                 var c = Completeness(dumpFiles, File.Exists(tp) ? File.ReadAllBytes(tp) : null);
@@ -1934,7 +1934,7 @@ internal static partial class Program
                     }
                 }
 
-                // fake-sign raw ELFs with LibProsperoPkg's MakeFself; SELFs and non-ELFs skipped
+                // fake-sign raw ELFs with LibUltraPkg's MakeFself; SELFs and non-ELFs skipped
                 if (elfsToSign.Length > 0)
                 {
                     int signed = 0, skipped = 0;
@@ -2038,7 +2038,7 @@ internal static partial class Program
                     if (sourceIsUpgradable)
                         Console.Error.WriteLine(drmTo != null ? "  [retail] applicationDrmType upgradable -> standard (--upgradable-drm standard)"
                                                               : "  [retail] applicationDrmType upgradable kept (--upgradable-drm keep)");
-                    Console.Error.WriteLine("  [retail] dropped placeholder license.dat/info; installed DebugLicenseProvider (CNT entries 0x0400/0x0401); drm_type=16 via patched LibProsperoPkg.dll");
+                    Console.Error.WriteLine("  [retail] dropped placeholder license.dat/info; installed DebugLicenseProvider (CNT entries 0x0400/0x0401); drm_type=16 via patched LibUltraPkg.dll");
                 }
 
                 if (!doRetailNormalize && hdrFlag != "auto")
@@ -2131,7 +2131,7 @@ internal static partial class Program
                         {
                             foreach (var f in pg) File.Delete(f);   // staged links only; the source is untouched
                             if (File.Exists(scenarioPath)) File.Delete(scenarioPath);
-                            Console.Error.WriteLine($"  [playgo] prepared set does not match the packed files ({why}); discarded so LibProsperoPkg regenerates a consistent {opts.PlayGoChunkCount}-chunk set");
+                            Console.Error.WriteLine($"  [playgo] prepared set does not match the packed files ({why}); discarded so LibUltraPkg regenerates a consistent {opts.PlayGoChunkCount}-chunk set");
                         }
                     }
                     // generated chunks say every pak is there; an empty one then gets mounted and the game
@@ -2141,7 +2141,7 @@ internal static partial class Program
                         var empty = Directory.EnumerateFiles(autoStage, "*", SearchOption.AllDirectories)
                             .Select(f => (full: f, rel: Path.GetRelativePath(autoStage, f).Replace('\\', '/')))
                             .Where(x => !FsJunk.PathHasJunk(x.rel) && PakChunkFile.IsMatch(x.rel))
-                            .Where(x => { try { return LibProsperoPkg.Util.SourceHooks.LengthOf(new FileInfo(x.full)) == 0; } catch { return false; } })
+                            .Where(x => { try { return LibUltraPkg.Util.SourceHooks.LengthOf(new FileInfo(x.full)) == 0; } catch { return false; } })
                             .ToList();
                         foreach (var x in empty) File.Delete(x.full);
                         if (empty.Count > 0)
@@ -2416,7 +2416,7 @@ internal static partial class Program
     }
 
     // best effort: replays the builder's private param.json rewrite, warns when it can't
-    // LibProsperoPkg normalises the SELFs of /eboot.bin, every .prx, fakelib/, sce_module/ and sce_sys/about/
+    // LibUltraPkg normalises the SELFs of /eboot.bin, every .prx, fakelib/, sce_module/ and sce_sys/about/
     // while it packs (BuildNormalizedSelf): a missing version trailer gets an SDK version record. Same calls,
     // same answer, so ampr_emu.index holds the size the package does. Any failure keeps the size on disk
     static long BuilderSelfSize(string rel, string full, long size, ulong? sdk)
@@ -2552,7 +2552,7 @@ internal static partial class Program
         }
     }
 
-    // PlayGo formats as LibProsperoPkg writes them, same as Sony's publisher
+    // PlayGo formats as LibUltraPkg writes them, as in official packages
     static uint U32(byte[] b, int o) => (uint)(b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24));
 
     // playgo-chunk.dat: plgx magic, total size at 0x10
@@ -2674,7 +2674,7 @@ internal static partial class Program
         return false;
     }
 
-    // LibProsperoPkg and the GP5 kits label made-up chunks "Chunk #N"; a game's own set does not
+    // LibUltraPkg and the GP5 kits label made-up chunks "Chunk #N"; a game's own set does not
     static bool LooksGeneratedPlayGo(byte[] b)
         => b.AsSpan().IndexOf("Chunk #0"u8) >= 0;
 
@@ -2692,7 +2692,7 @@ internal static partial class Program
     static bool LooksLikePlayGoFicm(byte[] b)
         => b.Length >= 16 && U32(b, 0) == 1u && U32(b, 8) == 16u && 16u + U32(b, 12) == (uint)b.Length;
 
-    // LibProsperoPkg refuses symlinks anywhere in the target path (/tmp -> /private/tmp, thanks macOS)
+    // LibUltraPkg refuses symlinks anywhere in the target path (/tmp -> /private/tmp, thanks macOS)
     static string RealPath(string path)
     {
         var full = Path.GetFullPath(path);
