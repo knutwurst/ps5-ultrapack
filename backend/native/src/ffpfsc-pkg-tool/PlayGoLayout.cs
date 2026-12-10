@@ -3,6 +3,7 @@
 // Additional terms under section 7 of the GPL apply, see the NOTICE file.
 using System;
 using System.Buffers.Binary;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -21,13 +22,15 @@ static class PlayGoLayout
     // file path in the image (no leading slash) -> chunk id; set before a build to switch the writer on
     static Func<string, int>? chunkOf;
     static int chunkCount;
+    static bool chunkCountExplicit;
     static (ProsperoPs5InnerImageResult inner, ulong innerOffset, ulong imageSize)? captured;
     public static Layout? Last { get; private set; }
 
-    public static void Enable(Func<string, int> assign, int chunks)
+    public static void Enable(Func<string, int> assign, int chunks, bool explicitCount = false)
     {
         chunkOf = assign;
         chunkCount = chunks;
+        chunkCountExplicit = explicitCount;
         captured = null;
         Last = null;
         LibUltraPkg.Util.SourceHooks.PlayGo = Hook;
@@ -56,7 +59,7 @@ static class PlayGoLayout
         int at = Array.FindIndex(entries, e => e.id == 4097u);
         if (at < 0) throw new InvalidOperationException("playgo-chunk.dat entry missing");
         var lib = entries[at].data;
-        var layout = Build(lib, inner, innerOffset, imageSize, chunkOf!, chunkCount);
+        var layout = Build(lib, inner, innerOffset, imageSize, chunkOf!, chunkCount, chunkCountExplicit);
         for (int i = 0; i < entries.Length; i++)
         {
             if (entries[i].id == 4097u) entries[i].data = layout.ChunkDat;
@@ -69,14 +72,20 @@ static class PlayGoLayout
 
     // lib: the chunk.dat the library made, for content id, language mask, default language and scenario count
     public static Layout Build(byte[] lib, ProsperoPs5InnerImageResult inner, ulong innerOffset, ulong imageSize,
-                               Func<string, int> assign, int chunks)
+                               Func<string, int> assign, int chunks, bool explicitCount = false)
     {
         if (lib.Length < 0x100 || lib[0] != (byte)'p' || lib[1] != (byte)'l' || lib[2] != (byte)'g' || lib[3] != (byte)'x')
             throw new InvalidOperationException("the library's playgo-chunk.dat is not readable");
         var files = inner.Nodes.Where(n => !n.IsDirectory && n.ParentInode >= 0)
                                .Select(n => (afid: n.Afid, path: n.FullPath.TrimStart('/'), size: n.Size)).ToList();
+        // the chunk count comes from files with data; an empty file past it goes to chunk 0, so no chunk exists
+        // only for empty files (the console counts such a chunk as installed)
         var fileChunk = files.ToDictionary(f => f.afid, f => assign(f.path));
-        int n = Math.Max(chunks, fileChunk.Values.DefaultIfEmpty(0).Max() + 1);
+        int need = files.Where(f => f.size > 0).Select(f => fileChunk[f.afid]).DefaultIfEmpty(0).Max() + 1;
+        if (need > chunks && explicitCount)
+            throw new InvalidDataException($"the chunk mapping needs {need} PlayGo chunks, --playgo-chunks asked for {chunks}");
+        int n = Math.Max(chunks, need);
+        foreach (var f in files.Where(f => f.size == 0 && fileChunk[f.afid] >= n)) fileChunk[f.afid] = 0;
         // console test only: PKGTOOL_PLAYGO_TEST=emptychunk:N puts chunk N's files in chunk 0, so chunk N stays
         // without files and ranges (the state of a made-up set past its 31st chunk)
         var test = Environment.GetEnvironmentVariable("PKGTOOL_PLAYGO_TEST") ?? "";
@@ -271,17 +280,21 @@ static class PlayGoLayout
     public static (byte[] hash, byte[] ficm) FileMap(IReadOnlyList<(string path, int chunk)> files)
     {
         ulong seed = 0x92CA8AAB26A24F51UL, key = 0x09BBB761A41BC44DUL;
-        int tries = 0;
+        int tries = 0, seeds = 0;
         (ulong h, int chunk)[] e;
         while (true)
         {
-            e = files.Select(f => (ProsperoPs5FlatPathTable.HashPath(f.path, seed, key), f.chunk)).ToArray();
-            Array.Sort(e, (x, y) => x.h.CompareTo(y.h));
-            bool dup = false;
-            for (int i = 1; i < e.Length && !dup; i++) dup = e[i].h == e[i - 1].h;
-            if (!dup) break;
+            var hashed = files.Select(f => (h: ProsperoPs5FlatPathTable.HashPath(f.path, seed, key), f.chunk, f.path)).ToArray();
+            Array.Sort(hashed, (x, y) => x.h.CompareTo(y.h));
+            int dup = -1;
+            for (int i = 1; i < hashed.Length && dup < 0; i++) if (hashed[i].h == hashed[i - 1].h) dup = i;
+            e = hashed.Select(x => (x.h, x.chunk)).ToArray();
+            if (dup < 0) break;
+            // paths equal under the hash's case rule collide for every seed and key
+            if (string.Equals(UpperAscii(hashed[dup].path), UpperAscii(hashed[dup - 1].path), StringComparison.Ordinal) || seeds > 4)
+                throw new InvalidDataException($"PlayGo path hashes of '{hashed[dup - 1].path}' and '{hashed[dup].path}' keep colliding");
             key++;
-            if (++tries > 0xFFFF) { seed++; tries = 0; }
+            if (++tries > 0xFFFF) { seed++; tries = 0; seeds++; }
         }
         var ht = new byte[0x38 + 8 * e.Length];
         BinaryPrimitives.WriteUInt32LittleEndian(ht.AsSpan(0x00), 1);
@@ -302,5 +315,13 @@ static class PlayGoLayout
             BinaryPrimitives.WriteUInt16LittleEndian(fi.AsSpan(0x10 + 2 * i), (ushort)e[i].chunk);
         }
         return (ht, fi);
+    }
+
+    // the PlayGo path hash uppercases a..z and nothing else
+    public static string UpperAscii(string s)
+    {
+        var c = s.ToCharArray();
+        for (int i = 0; i < c.Length; i++) if (c[i] >= 'a' && c[i] <= 'z') c[i] = (char)(c[i] - 32);
+        return new string(c);
     }
 }

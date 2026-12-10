@@ -1265,6 +1265,113 @@ def test_unreal_config_syntax(r: Runner):
         shutil.rmtree(src, ignore_errors=True)
 
 
+def _ue_game(r: Runner, name: str, ini: str, paks: dict, extra_inis: dict | None = None) -> Path:
+    """the homebrew sample plus an Unreal-style pak set: paks maps file name -> size (0 = an empty file)"""
+    src = r.work / name
+    shutil.rmtree(src, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+    d = src / "game" / "content" / "paks"; d.mkdir(parents=True)
+    # the platform config first, so a reader that keeps the pak's order applies the default one last
+    inis = {"Game/Platforms/PS5/Config/PS5Engine.ini": ini.encode(), **(extra_inis or {})}
+    make_ue_pak(d / "pakchunk0-ps5.pak", {**inis, "Game/Content/data.bin": os.urandom(70000)})
+    for fn, size in paks.items():
+        (d / fn).write_bytes(os.urandom(size) if size else b"")
+    return src
+
+
+def _ue_build(r: Runner, src: Path, *extra: str) -> tuple[int, str, Path]:
+    out = src.with_name(src.name + "_out")
+    shutil.rmtree(out, ignore_errors=True); out.mkdir()
+    rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                          "--title-id", "PPSA99099", "--mode", "kraken", "--kraken-backend", "builtin", *extra])
+    return rc, log, out
+
+
+def test_unreal_layout_guards(r: Runner):
+    sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+    rule = lambda pak, n: f'+CustomChunkMapping=(Pattern="game/content/paks/{pak}",ChunkId={n},Type=Main)\n'
+    sys.path.insert(0, str(BACKEND))
+    import ps5_repair as _pr
+    made = []
+    try:
+        # empty paks never reach a package with a chunk mapping, and no chunk exists for them alone
+        src = _ue_game(r, "ue_empty", sec + rule("pakchunk0-ps5.pak", 0),
+                       {"pakchunk2-ps5.pak": 0, "pakchunk2-ps5.ucas": 0, "pakchunk2-ps5.utoc": 0})
+        made.append(src)
+        rc, log, out = _ue_build(r, src); made.append(out)
+        pkg = next(out.glob("*.pkg"), None)
+        x = r.work / "ue_empty_x"; made.append(x)
+        mf = r.work / "ue_empty.txt"
+        mf.write_text("sce_sys/playgo-chunk.dat\nsce_sys/playgo-ficm.dat\nsce_sys/playgo-hash-table.dat\n", encoding="utf-8")
+        if pkg: r.run_tool(["extract-inner", str(pkg), str(x), "--members", str(mf)])
+        dat = (x / "sce_sys" / "playgo-chunk.dat").read_bytes() if (x / "sce_sys" / "playgo-chunk.dat").exists() else b""
+        n = struct.unpack_from("<H", dat, 0x0A)[0] if len(dat) > 0x10 else 0
+        r.check("ue.guard.empty-paks", rc == 0 and "left out 3 empty pak file(s)" in log and n == 1,
+                "3 empty pak files left out, 1 chunk from the files with data", f"rc={rc} chunks={n} {log[-300:]}")
+        # an explicit chunk count is never raised: too few for the mapping is refused before any image work
+        src = _ue_game(r, "ue_explicit", sec + rule("pakchunk1-ps5.pak", 5), {"pakchunk1-ps5.pak": 400}); made.append(src)
+        rc, log, out = _ue_build(r, src, "--playgo-layout", "official", "--playgo-chunks", "3"); made.append(out)
+        r.check("ue.guard.explicit-count", rc != 0 and "--playgo-chunks 3 is too few" in log and "[inner]" not in log
+                and not any(out.glob("*.pkg")), "refused before the image", log[-300:])
+        # a chunk id the format cannot hold, in a mapping or a pak name, stops the build before the image
+        src = _ue_game(r, "ue_big", sec + rule("pakchunk1-ps5.pak", 1000), {"pakchunk1-ps5.pak": 400}); made.append(src)
+        rc, log, out = _ue_build(r, src); made.append(out)
+        r.check("ue.guard.chunk-1000", rc != 0 and "the format allows 0..999" in log and "[inner]" not in log,
+                "ChunkId 1000 refused early", log[-300:])
+        src = _ue_game(r, "ue_huge", sec + rule("pakchunk1-ps5.pak", 1), {"pakchunk1-ps5.pak": 400,
+                       "pakchunk99999999999-ps5.pak": 400}); made.append(src)
+        rc, log, out = _ue_build(r, src); made.append(out)
+        r.check("ue.guard.huge-pak-name", rc != 0 and "the format allows 0..999" in log and "[inner]" not in log
+                and "OverflowException" not in log, "an overflowing pak number refused early", log[-300:])
+        # the platform config overrides the default one whatever order the pak lists them in
+        src = _ue_game(r, "ue_layers", sec + rule("pakchunk1-ps5.pak", 1), {"pakchunk1-ps5.pak": 400},
+                       extra_inis={"Game/Config/DefaultEngine.ini": (sec + rule("pakchunk1-ps5.pak", 7)).encode()}); made.append(src)
+        rc, out_txt = r.run_tool(["ue-chunks", str(src)])
+        got = {a["path"]: a["chunk"] for a in json.loads(out_txt).get("assign", [])} if rc == 0 else {}
+        r.check("ue.guard.config-layers", got.get("game/content/paks/pakchunk1-ps5.pak") == 1,
+                "game platform config after game default", out_txt[:300])
+        # a package of our own official layout, unpacked and packed again, gets the official layout again
+        src = _ue_game(r, "ue_repack", sec + rule("pakchunk1-ps5.pak", 1) + rule("pakchunk2-ps5.pak", 2),
+                       {"pakchunk1-ps5.pak": 400, "pakchunk2-ps5.pak": 400}); made.append(src)
+        rc, log, out = _ue_build(r, src); made.append(out)
+        pkg = next(out.glob("*.pkg"), None)
+        x = r.work / "ue_repack_x"; made.append(x)
+        if pkg: r.run_tool(["extract-inner", str(pkg), str(x)])
+        rc2, log2, out2 = _ue_build(r, x); made.append(out2)
+        r.check("ue.guard.repack-official", rc == 0 and rc2 == 0 and "official layout: every file" in log2
+                and "the game's own PlayGo set" not in log2, "repack keeps the official layout", log2[-300:])
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_unpackable_names(r: Runner):
+    # names a package cannot hold are refused before any image work
+    made = []
+    try:
+        src = r.work / "names_case"; shutil.rmtree(src, ignore_errors=True)
+        shutil.copytree(fetch_hbt(r.work / "hbt"), src); made.append(src)
+        (src / "data").mkdir()
+        (src / "data" / "Readme.txt").write_bytes(b"a")
+        (src / "data" / "README.TXT").write_bytes(b"b")
+        if len(list((src / "data").iterdir())) == 2:
+            rc, log, out = _ue_build(r, src); made.append(out)
+            r.check("names.case-clash", rc != 0 and "differ only in letter case" in log and "[inner]" not in log,
+                    "case-only clash refused early", log[-300:])
+        else:
+            print("  [skip]  names.case-clash: the work folder's file system ignores case")
+        if os.name != "nt":
+            src = r.work / "names_backslash"; shutil.rmtree(src, ignore_errors=True)
+            shutil.copytree(fetch_hbt(r.work / "hbt"), src); made.append(src)
+            (src / "a\\b.txt").write_bytes(b"x")
+            rc, log, out = _ue_build(r, src); made.append(out)
+            r.check("names.backslash", rc != 0 and "backslash" in log and "[inner]" not in log,
+                    "a backslash in a name refused early", log[-300:])
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_unreal_tiny_chunks(r: Runner):
     # small files of several chunks inside one 64 KiB block: the 64 KiB rounding gives every such chunk change a
     # range that lies inside its neighbours; the build's own check and Verify PKGs must accept that layout
@@ -2566,6 +2673,8 @@ def main():
         ("unreal paks beyond 255 chunks",   test_unreal_paks_beyond_255_chunks),
         ("unreal chunk rules",              test_unreal_chunk_rules),
         ("unreal config syntax",            test_unreal_config_syntax),
+        ("unreal layout guards",            test_unreal_layout_guards),
+        ("unpackable names refused",        test_unpackable_names),
         ("unreal tiny chunks",              test_unreal_tiny_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),

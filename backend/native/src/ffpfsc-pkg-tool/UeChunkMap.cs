@@ -50,7 +50,8 @@ static class UeChunkMap
     {
         var paks = files.Select(f => (f.rel, f.size, m: PakName.Match(f.rel)))
                         .Where(x => x.m.Success && x.size > 0)
-                        .OrderBy(x => int.Parse(x.m.Groups[1].Value)).ThenBy(x => x.rel, StringComparer.Ordinal)
+                        .Select(x => (x.rel, x.size, x.m, n: ChunkOfName(x.rel, x.m.Groups[1].Value)))
+                        .OrderBy(x => x.n).ThenBy(x => x.rel, StringComparer.Ordinal)
                         .ToList();
         if (paks.Count == 0) return new Result(0, "no pak files", new List<string>());
         var notes = new List<string>();
@@ -58,7 +59,7 @@ static class UeChunkMap
         var rules = new List<(string, int)>();
         int best = 0;
         // configs live in the first chunk's pak; read at most a few paks
-        foreach (var (rel, size, _) in paks.Take(3))
+        foreach (var (rel, size, _, _) in paks.Take(3))
         {
             var read = open(rel);
             if (read == null) { notes.Add($"{rel}: not readable"); continue; }
@@ -107,7 +108,9 @@ static class UeChunkMap
             }
             var m = Mapping.Match(body);
             if (!m.Success || m.Index != 0) continue;
-            var rule = (m.Groups[1].Value, int.Parse(m.Groups[2].Value));
+            if (!int.TryParse(m.Groups[2].Value, out int chunkId) || chunkId >= MaxChunks)
+                throw new UeConfigException($"{name} maps \"{m.Groups[1].Value}\" to PlayGo chunk {m.Groups[2].Value}; the format allows 0..{MaxChunks - 1}");
+            var rule = (m.Groups[1].Value, chunkId);
             if (op == '-')
             {
                 int at = rules.FindIndex(r => string.Equals(r.Pattern, rule.Item1, StringComparison.OrdinalIgnoreCase) && r.Chunk == rule.Item2);
@@ -117,6 +120,18 @@ static class UeChunkMap
             rules.Add(rule);
             maps.Add($"{rule.Item1} -> {rule.Item2} ({name})");
         }
+    }
+
+    const int MaxChunks = 1000;
+
+    // a config or pak name the format cannot express; never swallowed like an unreadable pak
+    public sealed class UeConfigException(string message) : Exception(message);
+
+    static int ChunkOfName(string rel, string digits)
+    {
+        if (!int.TryParse(digits, out int n) || n >= MaxChunks)
+            throw new UeConfigException($"{rel} names PlayGo chunk {digits}; the format allows 0..{MaxChunks - 1}");
+        return n;
     }
 
     // the *Engine.ini files of a pak as text
@@ -171,11 +186,22 @@ static class UeChunkMap
                     wanted.Add((full, eo));
             }
         }
-        foreach (var (name, eo) in wanted)
+        // the engine reads its config layers in order: engine base, engine platform, game default, game platform
+        foreach (var (name, eo) in wanted.OrderBy(w => ConfigLayer(w.name)).ThenBy(w => w.name, StringComparer.OrdinalIgnoreCase))
         {
             var text = ReadEntry(read, enc, eo, names);
             if (text != null) yield return (name, text);
         }
+    }
+
+    static int ConfigLayer(string path)
+    {
+        var p = path.Replace('\\', '/');
+        var file = Path.GetFileName(p);
+        bool game = !p.TrimStart('/').StartsWith("Engine/", StringComparison.OrdinalIgnoreCase);
+        bool platform = p.Contains("/PS5/", StringComparison.OrdinalIgnoreCase)
+                        || file.Contains("PS5", StringComparison.OrdinalIgnoreCase);
+        return (game ? 2 : 0) + (platform ? 1 : 0);
     }
 
     static string? ReadEntry(RangeReader read, byte[] enc, int eo, List<string> methods)

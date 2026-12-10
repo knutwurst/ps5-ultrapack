@@ -1778,7 +1778,10 @@ internal static partial class Program
             {
                 if (!pakChunksRaised && ueMap.Chunks > opts.PlayGoChunkCount && !playGoChunksExplicit)
                     opts.PlayGoChunkCount = Math.Min(ueMap.Chunks, MaxPlayGoChunks);
-                PlayGoLayout.Enable(UeChunkMap.Assigner(ueMap.Rules), opts.PlayGoChunkCount);
+                // a count given by hand is kept or refused, never raised
+                if (playGoChunksExplicit && ueMap.Chunks > opts.PlayGoChunkCount)
+                    throw new InvalidDataException($"--playgo-chunks {opts.PlayGoChunkCount} is too few: the game's chunk mapping needs {ueMap.Chunks} chunks");
+                PlayGoLayout.Enable(UeChunkMap.Assigner(ueMap.Rules), opts.PlayGoChunkCount, playGoChunksExplicit);
                 Console.Error.WriteLine($"  [playgo] official layout: every file goes to its own chunk ({opts.PlayGoChunkCount} chunk(s))");
             }
         }
@@ -2136,7 +2139,7 @@ internal static partial class Program
                     }
                     // generated chunks say every pak is there; an empty one then gets mounted and the game
                     // crashes at start (console-verified). An original set that matches is left alone
-                    if (!keptPlayGo && opts.PlayGoChunkCount > 1)
+                    if (!keptPlayGo && (opts.PlayGoChunkCount > 1 || ueMap is { Rules.Count: > 0 }))
                     {
                         var empty = Directory.EnumerateFiles(autoStage, "*", SearchOption.AllDirectories)
                             .Select(f => (full: f, rel: Path.GetRelativePath(autoStage, f).Replace('\\', '/')))
@@ -2187,6 +2190,7 @@ internal static partial class Program
         }
 
         Console.Error.WriteLine($"[info] build  {opts.SourceFolder} -> {opts.OutputFolder}  (inner={opts.InnerCompression}, backend={opts.KrakenBackend}, level={(level is int l ? l.ToString() : "default")} (library {opts.KrakenCompressionLevel}), workers={(opts.KrakenMaxDegreeOfParallelism == 0 ? $"auto ({Environment.ProcessorCount})" : opts.KrakenMaxDegreeOfParallelism.ToString())}, temp={opts.TemporaryDirectory ?? "$TMPDIR"}, chunks={opts.PlayGoChunkCount}, fake-sign={autoFakeSign}, retail-normalize={doRetailNormalize})");
+        RefuseUnpackablePaths(opts.SourceFolder!);
 
         // cleanup removes only what this build wrote; a .pkg the user drops in meanwhile stays
         string outFull = Path.GetFullPath(opts.OutputFolder);
@@ -2675,8 +2679,33 @@ internal static partial class Program
     }
 
     // LibUltraPkg and the GP5 kits label made-up chunks "Chunk #N"; a game's own set does not
+    // names a PS5 file system cannot hold apart: a backslash in a name, or two paths equal under the path hash's
+    // case rule (a..z uppercased); refused before any image work, the build would hang or collide at its end
+    static void RefuseUnpackablePaths(string root)
+    {
+        var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var full in Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(root, full);
+            if (Path.DirectorySeparatorChar == '/' && rel.Contains('\\'))
+                throw new InvalidDataException($"'{rel}' has a backslash in its name, which a PS5 package cannot hold");
+            rel = rel.Replace('\\', '/');
+            if (FsJunk.PathHasJunk(rel)) continue;
+            var key = PlayGoLayout.UpperAscii(rel);
+            if (seen.TryGetValue(key, out var other))
+                throw new InvalidDataException($"'{other}' and '{rel}' differ only in letter case; a PS5 package cannot hold both");
+            seen[key] = rel;
+        }
+    }
+
+    // the official layout this tool writes has empty chunk labels; a game's own set names its chunks
     static bool LooksGeneratedPlayGo(byte[] b)
-        => b.AsSpan().IndexOf("Chunk #0"u8) >= 0;
+    {
+        if (b.AsSpan().IndexOf("Chunk #0"u8) >= 0) return true;
+        if (!LooksLikePlayGoChunkDat(b) || b.Length < 0xD8) return false;
+        uint off = U32(b, 0xD0), size = U32(b, 0xD4);
+        return size > 0 && off + (ulong)size <= (ulong)b.Length && b.AsSpan((int)off, (int)size).IndexOfAnyExcept((byte)0) < 0;
+    }
 
     static bool LooksLikePlayGoChunkDat(byte[] b)
         => b.Length >= 0x40 && b[0] == (byte)'p' && b[1] == (byte)'l' && b[2] == (byte)'g' && b[3] == (byte)'x'
