@@ -4,9 +4,10 @@
 (macOS arm64 or x86_64), with its one native library `Magick.Native-Q8-arm64.dll.dylib` (or `-x64`) beside it,
 that the app calls for everything fPKG: `build`, `extract-inner`,
 `extract-outer`, `list-inner`, `inspect`, `validate`, `version`. This folder holds the part
-we wrote:
+I wrote:
 
-- `Program.cs` — the command-line wrapper around drakmor's LibProsperoPkg 1.2.0: argument
+- `Program.cs` — the command-line wrapper around LibProsperoPkg (this project's fork of 1.2.0 in
+  `../LibProsperoPkg/`): argument
   parsing, the `[PHASE]`/progress lines the GUI translates, the `validate` checklist, the
   staging of every build (a hard-link mirror next to the source folder, or in `--temp`;
   a copy into `--temp` only when the source volume takes no hard links, announced by a
@@ -20,8 +21,8 @@ we wrote:
 - `InnerImage.cs` — random access into the inner PFS for `list-inner` and
   `extract-inner --members` (see below).
 - `PkgSource.cs` — `build <old.pkg> <out-dir>` reads a PS5 package in place instead of unpacking
-  it, and hands the Kraken blocks of unchanged data back to the encoder (IL patch 9, see
-  `patches/README.md`); `--no-block-reuse` compresses everything again.
+  it, and hands the Kraken blocks of unchanged data back to the encoder (change 9 in
+  `../LibProsperoPkg/CHANGES.md`); `--no-block-reuse` compresses everything again.
 - `Ps4.cs` — `ps4-list` and `ps4-extract` for PS4 packages (title ids CUSA…), read with the
   vendored LibOrbisPkg in `../LibOrbisPkg/` (LGPL-3). Only fake packages open (the library's fake
   keyset recovers their PFS key); the package-header entries (param.sfo, icon0.png, …) are listed
@@ -66,14 +67,12 @@ source is kept in the repo.
 ## Rebuilding
 
 1. Install a .NET SDK (9 or newer; 10.0.400 was used).
-2. Nothing to fetch. `lib/LibProsperoPkg.dll` is tracked in git and already carries the
-   IL patches; `lib/LibProsperoPkg.dll.orig` is the pristine upstream assembly and
-   `lib/SHA256SUMS` proves both (`cd lib && shasum -a 256 -c SHA256SUMS`). To re-apply
-   the patches to a fresh copy of the pristine assembly, see `patches/README.md` — the
-   patcher is idempotent. Every other dependency is a NuGet package pinned in
-   `PkgTool.csproj` (BCnEncoder.Net 2.3.0, CommunityToolkit.HighPerformance 8.4.0,
-   Magick.NET-Q8-AnyCPU 14.15.0 including the native ImageMagick library); the publish
-   step restores them.
+2. Nothing to fetch. LibProsperoPkg is built from source with the tool, from
+   `../LibProsperoPkg/` (a project reference; its provenance and changes are in its
+   `README.md` and `CHANGES.md`). Every other dependency is a NuGet package pinned in
+   `PkgTool.csproj` and `../LibProsperoPkg/LibProsperoPkg.csproj` (BCnEncoder.Net 2.3.0,
+   CommunityToolkit.HighPerformance 8.4.0, Magick.NET-Q8-AnyCPU 14.15.0 including the
+   native ImageMagick library); the publish step restores them.
 3. From the repository root, build and install both files into `backend/native/`:
 
    ```bash
@@ -91,7 +90,7 @@ source is kept in the repo.
    FFPFSC_PKG_TOOL=/path/to/out/ffpfsc-pkg-tool python backend/tests/test_fpkg_pipelines.py
    ```
 
-`bin/`, `obj/` and `out/` are ignored by git, and so are the two built files in `backend/native/`; `lib/` is tracked.
+`bin/`, `obj/` and `out/` are ignored by git here and in `../LibProsperoPkg/`, and so are the two built files in `backend/native/`.
 
 ## Browsing a package: `list-inner` and `extract-inner --members`
 
