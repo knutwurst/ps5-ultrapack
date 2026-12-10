@@ -1372,6 +1372,39 @@ def test_unpackable_names(r: Runner):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def test_non_ascii_names(r: Runner):
+    # file and folder names are UTF-8 in the package: NFC, NFD, CJK and emoji come back byte for byte, and two
+    # names that differ only outside ASCII stay two files
+    import unicodedata
+    names = {"data/café.txt": b"nfc", unicodedata.normalize("NFD", "data/thé.txt"): b"nfd",
+             "data/ä.txt": b"A", "data/ö.txt": b"O", "data/日本/語.bin": os.urandom(70000),
+             "data/\U0001F600 smile.dat": b"emoji"}
+    src = r.work / "names_utf8"; out = r.work / "names_utf8_out"; x = r.work / "names_utf8_x"
+    for d in (src, out, x):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    for rel, data in names.items():
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_bytes(data)
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099", "--mode", "kraken", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("names.utf8.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            return
+        rc, lst = r.run_tool(["list-inner", str(pkg)])
+        listed = {e["path"] for e in json.loads(lst).get("entries", [])} if rc == 0 else set()
+        # the file system of the work folder may store NFD for NFC (APFS keeps what it was given)
+        want = {os.fsdecode(os.fsencode(str((src / rel).relative_to(src)))).replace(os.sep, "/") for rel in names}
+        r.check("names.utf8.listed", want <= listed, "every name listed as written", f"missing {sorted(want - listed)}")
+        rc, _ = r.run_tool(["extract-inner", str(pkg), str(x)])
+        same = rc == 0 and all((x / rel).is_file() and (x / rel).read_bytes() == data for rel, data in names.items())
+        r.check("names.utf8.extract", same, "every file back under its own name with its own bytes", f"rc={rc}")
+    finally:
+        for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_unreal_tiny_chunks(r: Runner):
     # small files of several chunks inside one 64 KiB block: the 64 KiB rounding gives every such chunk change a
     # range that lies inside its neighbours; the build's own check and Verify PKGs must accept that layout
@@ -2675,6 +2708,7 @@ def main():
         ("unreal config syntax",            test_unreal_config_syntax),
         ("unreal layout guards",            test_unreal_layout_guards),
         ("unpackable names refused",        test_unpackable_names),
+        ("non-ASCII names round trip",      test_non_ascii_names),
         ("unreal tiny chunks",              test_unreal_tiny_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),

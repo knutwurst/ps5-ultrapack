@@ -4,6 +4,7 @@
 // in drakmor's 1.2.0 fork, https://github.com/drakmor/LibProsperoPkg. Changes: see CHANGES.md.
 // Parts derive from LibOrbisPkg by maxton, https://github.com/maxton/LibOrbisPkg.
 #nullable disable
+using System;
 using System.IO;
 using System.Text;
 using LibUltraPkg.Util;
@@ -33,7 +34,7 @@ public class PfsDirent
 		set
 		{
 			name = value;
-			NameLength = name.Length;
+			NameLength = Encoding.UTF8.GetByteCount(name);
 			EntSize = CalculateEntSize();
 		}
 	}
@@ -55,7 +56,7 @@ public class PfsDirent
 		s.WriteLE((int)Type);
 		s.WriteLE(NameLength);
 		s.WriteLE(EntSize);
-		s.Write(Encoding.ASCII.GetBytes(Name), 0, NameLength);
+		s.Write(Encoding.UTF8.GetBytes(Name), 0, NameLength);
 		int num = (int)(EntSize - (s.Position - position));
 		s.Write(new byte[num], 0, num);
 	}
@@ -70,7 +71,19 @@ public class PfsDirent
 			NameLength = s.ReadInt32LE(),
 			EntSize = s.ReadInt32LE()
 		};
-		pfsDirent.name = s.ReadASCIINullTerminated(pfsDirent.NameLength);
+		if (pfsDirent.EntSize == 0)
+		{
+			pfsDirent.name = "";
+			return pfsDirent;
+		}
+		if (pfsDirent.NameLength < 0 || pfsDirent.NameLength > pfsDirent.EntSize - 16)
+		{
+			throw new InvalidDataException($"Directory entry name length {pfsDirent.NameLength} does not fit its entry size {pfsDirent.EntSize}.");
+		}
+		byte[] array = new byte[pfsDirent.NameLength];
+		s.ReadExactly(array);
+		int num = Array.IndexOf(array, (byte)0);
+		pfsDirent.name = Encoding.UTF8.GetString(array, 0, (num < 0) ? array.Length : num);
 		s.Position = position + pfsDirent.EntSize;
 		return pfsDirent;
 	}

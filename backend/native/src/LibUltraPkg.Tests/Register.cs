@@ -8,5 +8,6 @@ static partial class Program
     {
         KrakenDecoderTests();
         PlayGoTests();
+        PfsTests();
     }
 }
