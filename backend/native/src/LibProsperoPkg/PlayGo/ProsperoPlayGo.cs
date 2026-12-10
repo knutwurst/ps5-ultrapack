@@ -1,3 +1,8 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Recovered from the LibProsperoPkg 1.2.0 (a3ee4c1a) assembly, see README.md.
+// Changed for PS5 UltraPack by Knutwurst (2026): the "ultrapack:" comments, see CHANGES.md.
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -338,6 +343,7 @@ public static class ProsperoPlayGo
 					{
 						int num = BinaryPrimitives.ReadUInt16LittleEndian(data[10..]);
 						int num2 = BinaryPrimitives.ReadUInt16LittleEndian(data[14..]);
+						// ultrapack: up to 1000 chunks (was 255)
 						bool flag = ((num < 1 || num > 1000) ? true : false);
 						bool flag2 = flag;
 						if (!flag2)
@@ -558,6 +564,7 @@ public static class ProsperoPlayGo
 	public static LanguageChunkLayout BuildLanguageChunkLayout(ulong totalSize, int chunkCount, ulong languageMask)
 	{
 		ProsperoPlayGoLanguages.Validate(languageMask);
+		// ultrapack: up to 1000 chunks (was 255)
 		if ((chunkCount < 1 || chunkCount > 1000) ? true : false)
 		{
 			throw new ArgumentOutOfRangeException("chunkCount");
@@ -610,6 +617,7 @@ public static class ProsperoPlayGo
 			throw new ArgumentException("Content id must be exactly 36 characters.", "contentId");
 		}
 		int count = mainChunkSizes.Count;
+		// ultrapack: up to 1000 chunks (was 255)
 		if ((count < 1 || count > 1000) ? true : false)
 		{
 			throw new ArgumentOutOfRangeException("mainChunkSizes", "PlayGo requires 1..1000 chunks.");

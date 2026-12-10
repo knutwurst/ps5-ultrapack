@@ -1,3 +1,8 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Recovered from the LibProsperoPkg 1.2.0 (a3ee4c1a) assembly, see README.md.
+// Changed for PS5 UltraPack by Knutwurst (2026): the "ultrapack:" comments, see CHANGES.md.
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
@@ -553,6 +558,7 @@ public static class ProsperoOuterPfsBuilder
 			{
 				throw new ArgumentException("Mapped outer-PFS sources require a nonnegative length and a stream factory.", "files");
 			}
+			// ultrapack: sizes through SourceHooks
 			lengths[i] = prosperoOuterFileSource.StreamLength ?? SourceHooks.LengthOf(new FileInfo(prosperoOuterFileSource.Path));
 			long num3 = Math.Max(1L, checked(lengths[i] + 65536 - 1) / 65536);
 			checked

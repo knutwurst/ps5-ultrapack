@@ -1,3 +1,8 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Recovered from the LibProsperoPkg 1.2.0 (a3ee4c1a) assembly, see README.md.
+// Changed for PS5 UltraPack by Knutwurst (2026): the "ultrapack:" comments, see CHANGES.md.
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -252,6 +257,7 @@ public static class ProsperoPkgBuilder
 		}
 		ProsperoPlayGoLanguages.Validate(props.PlayGoLanguageMask);
 		legacyZlibCompressionLevel = props.PlayGoChunkCount;
+		// ultrapack: up to 1000 PlayGo chunks (was 255)
 		if ((legacyZlibCompressionLevel < 1 || legacyZlibCompressionLevel > 1000) ? true : false)
 		{
 			throw new ArgumentOutOfRangeException("props", "PlayGo chunk count must be in the range 1..1000.");

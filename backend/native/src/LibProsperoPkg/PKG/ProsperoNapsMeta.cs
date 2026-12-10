@@ -1,3 +1,8 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Recovered from the LibProsperoPkg 1.2.0 (a3ee4c1a) assembly, see README.md.
+// Changed for PS5 UltraPack by Knutwurst (2026): the "ultrapack:" comments, see CHANGES.md.
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
@@ -1006,6 +1011,7 @@ public static class ProsperoNapsMeta
 		}
 		if (!string.IsNullOrWhiteSpace(context.PhysicalInnerImagePath))
 		{
+			// ultrapack: through BuildFileIO.Open, so SourceHooks.OpenFile can hand over the inner image
 			return BuildFileIO.Open(context.PhysicalInnerImagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan);
 		}
 		if (!context.PhysicalInnerImage.IsEmpty)
