@@ -30,10 +30,10 @@ install -m 644 "${DL}/libSceAmpr.sprx" backend/native/ampr/libSceAmpr.sprx
 install -m 644 backend/ampr_pack/LICENSE backend/native/ampr/LICENSE.ampr_emu
 
 # ampr-emu-ng, GPL-3.0-or-later, the latest release that isn't a pre-release
-NG_VER=0.4.0
-NG_COMMIT=920e9172b6bf99bd9210361b545e2953659d1e9b
-NG_SPRX_SHA=8320eb65c16565f42031b9d88b15a447039f0fd7e5694faf5f1cb84cafdba218
-NG_SRC_SHA=b2f8c3c632124c3c1e76e0b89ebf413529757c01ced82145c59fe6cd3e9d21e5
+NG_VER=0.5.2
+NG_COMMIT=ae5e1d1ec6834a4bdc8daf8f9990292f093db0fb
+NG_SPRX_SHA=149c46321d93d24cda4833c9892228bc1c3ae94cc623390a55360ce4d524d1d4
+NG_SRC_SHA=3cf35fced1f46e2f68b0a35f2c4631489617b81fdd0e6d780a82f9aa7f23b2ea
 DL="build/ampr-emu-ng-${NG_VER}"
 mkdir -p "${DL}" backend/native/ampr-ng
 fetch libSceAmpr.sprx "https://github.com/quer3q/ampr-emu-ng/releases/download/v${NG_VER}/libSceAmpr.sprx" "${NG_SPRX_SHA}"

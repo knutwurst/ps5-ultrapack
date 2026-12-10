@@ -102,7 +102,7 @@ Asset packs make a game smaller and keep it a plain folder or `.exfat`. A runtim
 |---|---|---|
 | Games | Only games that load through AMPR (their `eboot.bin` imports libSceAmpr) | Any game |
 | What goes in | Data in subfolders; executables, configs and media stay loose (or your own profile) | Everything except `eboot.bin`, `.elf`/`.self`/`.prx`/`.sprx`, `.ini`, `sce_sys/`, `sce_module/` and `fakelib*/` |
-| Runtime | drakmor's ampr_emu 0.4.2.1 | quer3q's ampr-emu-ng 0.4.0 |
+| Runtime | drakmor's ampr_emu 0.4.2.1 | quer3q's ampr-emu-ng 0.5.2 |
 | Files | `ampr_assets-NNN.pak`, `ampr_assets.index` | `ampr_zstd-NNN.pak`, `ampr_zstd.index` |
 | Settings | Optional TOML profile | Level 1 (fast), 5, 9 or 19 (smallest) |
 

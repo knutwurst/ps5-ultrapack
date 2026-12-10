@@ -615,7 +615,7 @@ else:
     ACCEL = SHORTCUT = {k: ("Ctrl+Alt+I" if k == "details" else f"Ctrl+{v}") for k, v in _KEYS.items()}
 DETAILS_SEQ = "<Command-Option-i>" if IS_MAC else "<Control-Alt-i>"
 REPO_URL = "https://github.com/knutwurst/ps5-ultrapack"
-ZSTD_RUNTIME_VERSION = "0.4.0"   # ampr-emu-ng, zstd_packs.RUNTIME_VERSION
+ZSTD_RUNTIME_VERSION = "0.5.2"   # ampr-emu-ng, zstd_packs.RUNTIME_VERSION
 COPYRIGHT = "Copyright © 2024-2026 Knutwurst"   # NOTICE section 7(b) requires this attribution
 DONATE_URL = "https://ko-fi.com/knutwurst"
 # set any CTk scaling before the first window, later it pins open windows' sizes

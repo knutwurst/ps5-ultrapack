@@ -50,7 +50,7 @@ FRAME_MAGIC = b"\x28\xb5\x2f\xfd"
 
 RUNTIME_NAME = "libSceAmpr.sprx"
 RUNTIME_REL = "fakelib/" + RUNTIME_NAME
-RUNTIME_VERSION = "0.4.0"
+RUNTIME_VERSION = "0.5.2"
 AMPR_INDEX = "ampr_emu.index"
 LZ4_INDEX = "ampr_assets.index"
 # ampr_emu / ampr-emu-ng files at the game root (ps5-dump-forge's artifact list)
