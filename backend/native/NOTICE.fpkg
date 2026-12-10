@@ -1,20 +1,22 @@
 ffpfsc-pkg-tool bundles the following third-party components:
 
-  LibProsperoPkg 1.2.0, build a3ee4c1a (net9.0)  — GPL-3.0-or-later
+  LibProsperoPkg, a fork of 1.2.0 build a3ee4c1a (net9.0) — GPL-3.0-or-later
       Copyright (C) 2026 SvenGDK; the 1.2.0 line is drakmor's fork
       (https://github.com/drakmor/LibProsperoPkg) of
-      https://github.com/SvenGDK/LibProsperoPKG. The assembly was taken
-      compiled from the author's fpkg-gui 0.6.12 release (2026-10-26); the
-      source of this particular build is not in a public repository we know
-      of (see src/ffpfsc-pkg-tool/lib/README.md).
-      THE BUNDLED COPY IS MODIFIED (2026-10-05, 2026-11-08, 2026-11-18): IL
-      patches applied with the patcher in src/ffpfsc-pkg-tool/patches/CecilPatch —
-      FilterFakeLibraryDirectory made a no-op, the root exclusion of
-      ampr_emu.index disabled, localized sce_sys .dds files kept in the CNT,
-      and source/file hooks (SourceHooks) that let the tool read a packed
-      image and write the inner image straight into the package.
-      What and why: src/ffpfsc-pkg-tool/patches/README.md. Pristine and
-      patched assemblies with SHA-256 sums: src/ffpfsc-pkg-tool/lib/.
+      https://github.com/SvenGDK/LibProsperoPKG; parts derive from maxton's
+      LibOrbisPkg. Built from source in src/LibProsperoPkg/: a fork of
+      LibProsperoPkg with substantial changes. The source of build a3ee4c1a
+      is not public; 25 files come unchanged from drakmor's branch
+      feature/full-ppr-pkg-roundtrip (commit 5e26c8a), the rest was recovered
+      from the 1.2.0 assembly of drakmor's fpkg-gui 0.6.12 release (see
+      src/LibProsperoPkg/README.md).
+      MODIFIED by Knutwurst (IL patches from 2026-10-05, source from
+      2026-12-10): fakelib/ and ampr_emu.index kept, localized sce_sys .dds
+      files kept in the CNT, OS junk left out, constant blocks read back,
+      PlayGo up to 1000 chunks with every language, and hooks (SourceHooks)
+      that let the tool read a packed image or package, reuse Kraken blocks,
+      write the inner image straight into the package and write the PlayGo
+      tables itself. What and why: src/LibProsperoPkg/CHANGES.md.
 
   BCnEncoder.NET 2.3.0                          — MIT OR Unlicense (NuGet)
   CommunityToolkit.HighPerformance 8.4.0        — MIT (NuGet)

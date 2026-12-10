@@ -22,15 +22,17 @@ venv*/
 # Third-party release drops used to build the fPKG tool (not part of the program)
 /unzipped/
 
-# fPKG tool build outputs (lib/ — the LibProsperoPkg assembly — is tracked; the other
-# dependencies are NuGet packages pinned in PkgTool.csproj)
+# fPKG tool build outputs (LibProsperoPkg is built from backend/native/src/LibProsperoPkg;
+# the other dependencies are NuGet packages pinned in the project files)
 backend/native/src/ffpfsc-pkg-tool/bin/
 backend/native/src/ffpfsc-pkg-tool/obj/
 backend/native/src/ffpfsc-pkg-tool/out/
-backend/native/src/ffpfsc-pkg-tool/patches/CecilPatch/bin/
-backend/native/src/ffpfsc-pkg-tool/patches/CecilPatch/obj/
 backend/native/src/LibOrbisPkg/bin/
 backend/native/src/LibOrbisPkg/obj/
+backend/native/src/LibProsperoPkg/bin/
+backend/native/src/LibProsperoPkg/obj/
+# the library's embedded resources are sources, whatever a global ignore says about *.bin or *.hex
+!backend/native/src/LibProsperoPkg/Resources/*
 
 # macOS
 .DS_Store

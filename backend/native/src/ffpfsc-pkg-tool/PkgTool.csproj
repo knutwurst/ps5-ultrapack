@@ -39,13 +39,11 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
   <ItemGroup>
-    <!-- LibProsperoPkg 1.2.0 build a3ee4c1a (GPL-3.0-or-later) is the one dependency that
-         is not on NuGet. lib/ holds the pristine upstream assembly (LibProsperoPkg.dll.orig)
-         and the patched one the tool links against; see lib/README.md and
-         patches/README.md for the three IL patches and how to re-apply them. -->
-    <Reference Include="LibProsperoPkg"><HintPath>lib\LibProsperoPkg.dll</HintPath></Reference>
-    <!-- The remaining dependencies are the exact NuGet versions LibProsperoPkg 1.2.0
-         was compiled against (assembly versions 2.3.0 / 8.4.0 / 14.15.0). -->
+    <!-- LibProsperoPkg (GPL-3.0-or-later): this project's fork of 1.2.0 build a3ee4c1a, built
+         from source, see ../LibProsperoPkg/README.md. -->
+    <ProjectReference Include="..\LibProsperoPkg\LibProsperoPkg.csproj" />
+    <!-- The exact NuGet versions LibProsperoPkg 1.2.0 was compiled against
+         (assembly versions 2.3.0 / 8.4.0 / 14.15.0). -->
     <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
     <PackageReference Include="CommunityToolkit.HighPerformance" Version="8.4.0" />
     <!-- Magick.NET is what converts sce_sys/icon0.png to the sce_sys/icon0.dds
@@ -55,17 +53,9 @@
          does not launch. Ships as ~30 MB of the tool (managed + native). -->
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="14.15.0" />
   </ItemGroup>
-  <!-- patches/CecilPatch is its own project (the LibProsperoPkg.dll patcher); keep the
-       SDK's default **/*.cs glob from pulling its sources and obj/ into this assembly. -->
   <!-- LibOrbisPkg (LGPL-3), vendored source, for reading PS4 packages (ps4-list, ps4-extract);
        see ../LibOrbisPkg/README.md for the commit and the one change made to it. -->
   <ItemGroup>
     <ProjectReference Include="..\LibOrbisPkg\LibOrbisPkg.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Remove="patches\**" />
-    <None Remove="patches\**" />
-    <Content Remove="patches\**" />
-    <EmbeddedResource Remove="patches\**" />
   </ItemGroup>
 </Project>

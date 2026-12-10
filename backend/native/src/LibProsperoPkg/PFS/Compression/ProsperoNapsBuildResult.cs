@@ -1,0 +1,22 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Recovered from the LibProsperoPkg 1.2.0 (a3ee4c1a) assembly, see README.md.
+using LibProsperoPkg.PKG;
+
+namespace LibProsperoPkg.PFS.Compression;
+
+public sealed class ProsperoNapsBuildResult
+{
+	public required byte[] PackedImage { get; init; }
+
+	public required byte[] LayoutBytes { get; init; }
+
+	public required NapsLayoutDocument Layout { get; init; }
+
+	public required int CompressedSpanCount { get; init; }
+
+	public required int StoredSpanCount { get; init; }
+
+	public long LogicalSize { get; init; }
+}
