@@ -128,6 +128,12 @@ Found by three independent reviews of the fork; each has a regression test in `.
 - **NAPS decompress into a used stream.** The destination is cleared first, so holes the plan skips
   read as zeros.
 
+## Matched to official packages (2026-12-10)
+
+- **Exec attribute.** A file is marked executable when it starts with the SELF magic (54 14 F5 EE), in any
+  folder; the name and the folder no longer count. A data file named `.prx` stays data, a SELF under another
+  name is executable.
+
 ## Removed
 
 Unreachable from the tool, and each with a review finding that had no small fix:

@@ -10,5 +10,6 @@ static partial class Program
         PlayGoTests();
         PfsTests();
         CompressionTests();
+        ExecTests();
     }
 }

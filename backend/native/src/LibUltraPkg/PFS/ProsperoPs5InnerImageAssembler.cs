@@ -1176,7 +1176,7 @@ public sealed class ProsperoPs5InnerImageAssembler
 				FullPath = fullPath,
 				Source = prosperoPs5InnerFile,
 				Length = prosperoPs5InnerFile.Length,
-				IsExecutable = (HasExecutableExtension(fullPath) || (IsPotentialExecutableDestination(fullPath) && IsExecutableModule(prosperoPs5InnerFile))),
+				IsExecutable = IsExecutableModule(prosperoPs5InnerFile),
 				Parent = dir2
 			});
 			ReportNamespaceProgress();
@@ -1276,36 +1276,13 @@ public sealed class ProsperoPs5InnerImageAssembler
 		return string.Equals(fullPath, "/sce_sys/keystone", StringComparison.Ordinal);
 	}
 
-	private static bool IsPotentialExecutableDestination(string fullPath)
-	{
-		if (!fullPath.Equals("/eboot.bin", StringComparison.Ordinal) && !fullPath.StartsWith("/fakelib/", StringComparison.Ordinal) && !fullPath.StartsWith("/sce_module/", StringComparison.Ordinal))
-		{
-			return fullPath.StartsWith("/sce_sys/about/", StringComparison.Ordinal);
-		}
-		return true;
-	}
-
-	private static bool HasExecutableExtension(string fullPath)
-	{
-		if (!fullPath.EndsWith(".elf", StringComparison.OrdinalIgnoreCase) && !fullPath.EndsWith(".self", StringComparison.OrdinalIgnoreCase) && !fullPath.EndsWith(".prx", StringComparison.OrdinalIgnoreCase))
-		{
-			return fullPath.EndsWith(".sprx", StringComparison.OrdinalIgnoreCase);
-		}
-		return true;
-	}
-
 	private static bool IsExecutableModule(byte[] data)
 	{
 		if (data.Length < 4)
 		{
 			return false;
 		}
-		uint num = (uint)(data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24));
-		if (num == 490542415 || num == 1179403647 || num == 4009038932u)
-		{
-			return true;
-		}
-		return false;
+		return (uint)(data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24)) == 4009038932u;
 	}
 
 	private static bool IsExecutableModule(ProsperoPs5InnerFile file)
@@ -1322,7 +1299,7 @@ public sealed class ProsperoPs5InnerImageAssembler
 			return false;
 		}
 		uint num = (uint)(buffer[0] | (buffer[1] << 8) | (buffer[2] << 16) | (buffer[3] << 24));
-		return (num == 490542415 || num == 1179403647 || num == 4009038932u) ? true : false;
+		return num == 4009038932u;
 	}
 
 	private static bool IsInputDataDisallowedForPfs(Stream source)
