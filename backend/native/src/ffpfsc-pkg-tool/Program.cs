@@ -273,6 +273,7 @@ internal static partial class Program
                 default: return Bad($"unknown extract-{(inner ? "inner" : "outer")} flag: {args[i]}");
             }
         }
+        if (File.Exists(pkg)) RequireWholePackage(pkg);
         if (membersFile != null)
         {
             if (!inner) return Bad("--members is only supported by extract-inner");
@@ -703,6 +704,14 @@ internal static partial class Program
         var fih = pkgObj.Fih;
         if (h == null) { Fail("header", "no CNT header parsed"); Report(checks, json); return 1; }
         Ok("header", $"content_id={h.ContentId} entries={h.EntryCount} sc_entries={h.ScEntryCount} drm=0x{h.DrmType:X} content_type=0x{h.ContentType:X}");
+        try
+        {
+            var (tailBad, tailNote) = PackageTail(pkg);
+            if (tailBad) Fail("package.tail", tailNote!);
+            else if (tailNote != null) Warn("package.tail", tailNote);
+            else Ok("package.tail", "the SI archive after the CNT is complete and ends the file");
+        }
+        catch (Exception ex) { Fail("package.tail", "check threw: " + ex.Message); }
 
         // Content id format
         var cidRe = new System.Text.RegularExpressions.Regex("^[A-Z]{2}[0-9]{4}-[A-Z]{4}[0-9]{5}_00-[A-Z0-9]{16}$");
@@ -1460,6 +1469,7 @@ internal static partial class Program
             // lets the pipeline tests prove the app falls back to the unpack route
             if (Environment.GetEnvironmentVariable("ULTRAPACK_TEST_PKG_SOURCE_FAIL") == "1")
                 throw new InvalidDataException("reading the package in place failed (test)");
+            RequireWholePackage(args[1]);
             src = new PkgSource(args[1], passcode, stub, reuse, LiftCntSceSys);
             if (expectFiles >= 0 && src.Listed != expectFiles)
             {
@@ -2681,6 +2691,36 @@ internal static partial class Program
                 throw new InvalidDataException($"'{other}' and '{rel}' differ only in letter case; a PS5 package cannot hold both");
             seen[key] = rel;
         }
+    }
+
+    internal static (bool Bad, string? Note) PackageTail(string pkg)
+    {
+        using var fs = File.OpenRead(pkg);
+        var map = ProsperoPackageArchive.Inspect(fs);
+        long start = map.SupplementOffset, len = map.SupplementSize;
+        if (len <= 0) return (false, "nothing follows the CNT: no SI archive, or the package was cut right after the CNT");
+        var head = new byte[4];
+        fs.Position = start;
+        fs.ReadExactly(head);
+        if (head[0] != (byte)'P' || head[1] != (byte)'K' || head[2] != 3 || head[3] != 4)
+            return (false, $"the {len:N0} bytes after the CNT are not an SI archive this tool knows; not checked");
+        if (len < 22 + 30) return (true, $"the SI archive after the CNT is {len:N0} bytes, too short: the package ends early");
+        var end = new byte[22];
+        fs.Position = fs.Length - 22;
+        fs.ReadExactly(end);
+        if (BP.ReadUInt32LittleEndian(end) != 0x06054B50u)
+            return (true, "the SI archive after the CNT has no end record: the package ends early or its tail is damaged");
+        long cdSize = BP.ReadUInt32LittleEndian(end.AsSpan(12));
+        long cdOffset = BP.ReadUInt32LittleEndian(end.AsSpan(16));
+        if (BP.ReadUInt16LittleEndian(end.AsSpan(20)) != 0 || start + cdOffset + cdSize != fs.Length - 22)
+            return (true, "the SI archive after the CNT does not fill the rest of the file: the package is cut or extended");
+        return (false, null);
+    }
+
+    static void RequireWholePackage(string pkg)
+    {
+        var (bad, note) = PackageTail(pkg);
+        if (bad) throw new InvalidDataException(note);
     }
 
     static bool LooksGeneratedPlayGo(byte[] b)

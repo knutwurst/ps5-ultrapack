@@ -27,6 +27,8 @@ static class BlockCheck
         if (!System.IO.File.Exists(args[1])) throw new System.IO.FileNotFoundException("package not found", args[1]);
         int last = -1;
         var r = Run(args[1], passcode, p => { if (p != last) { last = p; Console.WriteLine($"[blocks] {p}%"); } });
+        var (tailBad, tailNote) = PkgTool.Program.PackageTail(args[1]);
+        if (tailBad) r.Other.Add(tailNote!);
         var doc = new Dictionary<string, object>
         {
             ["verified"] = r.Verified,

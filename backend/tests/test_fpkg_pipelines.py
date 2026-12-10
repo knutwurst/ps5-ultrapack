@@ -1447,6 +1447,38 @@ def test_damaged_blocks_refused(r: Runner):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def test_cut_package_refused(r: Runner):
+    src = r.work / "cut_src"; out = r.work / "cut_out"
+    for d in (src, out):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    made = [src, out]
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099"]
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), *ids, "--mode", "kraken", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("cut.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            return
+        rc, v = r.run_tool(["validate", str(pkg), "--json"])
+        r.check("cut.whole-passes", rc == 0 and '"package.tail"' in v, "an untouched package passes the tail check", v[-300:])
+        data = pkg.read_bytes()
+        for cut in (1, 4096):
+            bad = out / f"cut{cut}.pkg"
+            bad.write_bytes(data[:-cut])
+            rc_v, v = r.run_tool(["validate", str(bad)])
+            rc_b, b = r.run_tool(["verify-blocks", str(bad)])
+            x = r.work / f"cut_x{cut}"; made.append(x)
+            rc_x, xl = r.run_tool(["extract-inner", str(bad), str(x)])
+            o = r.work / f"cut_rb{cut}"; shutil.rmtree(o, ignore_errors=True); o.mkdir(); made.append(o)
+            rc_r, rl = r.run_tool(["build", str(bad), str(o), *ids])
+            r.check(f"cut.minus-{cut}", rc_v != 0 and "package.tail" in v and rc_b != 0 and rc_x != 0 and "ends early" in xl
+                    and rc_r != 0 and not any(o.glob("*.pkg")),
+                    "validate, verify-blocks, extract and rebuild refuse it", f"{rc_v} {rc_b} {rc_x} {rc_r} {xl[-200:]}")
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_unreal_tiny_chunks(r: Runner):
     # small files of several chunks inside one 64 KiB block: the 64 KiB rounding gives every such chunk change a
     # range that lies inside its neighbours; the build's own check and Verify PKGs must accept that layout
@@ -2752,6 +2784,7 @@ def main():
         ("unpackable names refused",        test_unpackable_names),
         ("non-ASCII names round trip",      test_non_ascii_names),
         ("damaged blocks refused",          test_damaged_blocks_refused),
+        ("cut packages refused",            test_cut_package_refused),
         ("unreal tiny chunks",              test_unreal_tiny_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),
