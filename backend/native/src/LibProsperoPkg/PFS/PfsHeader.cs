@@ -1,3 +1,4 @@
+#nullable disable
 using System.IO;
 using LibProsperoPkg.Util;
 

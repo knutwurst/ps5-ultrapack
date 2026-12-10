@@ -178,7 +178,9 @@ public class OffsetStream : Stream
 
 	public override void WriteByte(byte value)
 	{
-		ReadOnlySpan<byte> buffer = new ReadOnlySpan<byte>((byte)value);
+		// a copy of value, as in the original build
+		byte copy = value;
+		ReadOnlySpan<byte> buffer = new ReadOnlySpan<byte>(in copy);
 		Write(buffer);
 	}
 

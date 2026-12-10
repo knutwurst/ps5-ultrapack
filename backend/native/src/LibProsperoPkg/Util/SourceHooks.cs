@@ -10,12 +10,12 @@ namespace LibProsperoPkg.Util;
 public static class SourceHooks
 {
 	// source files that are stand-ins: their real size and bytes (a build straight from an image or a package)
-	public static Func<string, Stream>? Open;
+	public static Func<string?, Stream?>? Open;
 
 	public static Func<string, long>? Length;
 
 	// path, FileMode -> the stream the library should use instead of opening the file itself
-	public static Func<string, int, FileStream>? OpenFile;
+	public static Func<string, int, FileStream?>? OpenFile;
 
 	public delegate byte[]? KrakenReuse(ReadOnlySpan<byte> input, int level, out bool multiChunk, out int firstChunkSize, out int boundaryFlags);
 
@@ -46,7 +46,7 @@ public static class SourceHooks
 		return file.Length;
 	}
 
-	public static Stream? TryOpen(string path)
+	public static Stream? TryOpen(string? path)
 	{
 		return Open?.Invoke(path);
 	}

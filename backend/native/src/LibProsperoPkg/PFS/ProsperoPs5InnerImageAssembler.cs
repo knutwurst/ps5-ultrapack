@@ -1541,7 +1541,6 @@ public sealed class ProsperoPs5InnerImageAssembler
 					{
 						ReturnDataToPool = flag5
 					};
-					compressedInnerBlock2 = compressedInnerBlock2;
 				}
 				else
 				{

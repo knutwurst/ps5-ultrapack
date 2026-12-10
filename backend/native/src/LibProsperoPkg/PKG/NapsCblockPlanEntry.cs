@@ -1,3 +1,4 @@
+#nullable disable
 namespace LibProsperoPkg.PKG;
 
 public sealed class NapsCblockPlanEntry

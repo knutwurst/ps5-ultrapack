@@ -1,3 +1,4 @@
+#nullable disable
 namespace LibProsperoPkg.PFS;
 
 public sealed class PfscEncodeStats

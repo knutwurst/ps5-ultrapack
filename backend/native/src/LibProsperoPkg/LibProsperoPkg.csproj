@@ -11,6 +11,8 @@
     <IsTrimmable>false</IsTrimmable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <Deterministic>true</Deterministic>
+    <DebugType>None</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
   <ItemGroup>
     <!-- the names the library looks its data up by -->

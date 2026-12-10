@@ -1,3 +1,4 @@
+#nullable disable
 using LibProsperoPkg.PFS.Compression;
 
 namespace LibProsperoPkg.PFS;
