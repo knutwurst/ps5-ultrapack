@@ -31,6 +31,8 @@ backend/native/src/LibOrbisPkg/bin/
 backend/native/src/LibOrbisPkg/obj/
 backend/native/src/LibProsperoPkg/bin/
 backend/native/src/LibProsperoPkg/obj/
+# the library's embedded resources are sources, whatever a global ignore says about *.bin or *.hex
+!backend/native/src/LibProsperoPkg/Resources/*
 
 # macOS
 .DS_Store
