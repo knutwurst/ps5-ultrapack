@@ -331,9 +331,9 @@ public static class ProsperoPackageBuilder
 		}
 		ProsperoPlayGoLanguages.Validate(options.PlayGoLanguageMask);
 		legacyZlibCompressionLevel = options.PlayGoChunkCount;
-		if ((legacyZlibCompressionLevel < 1 || legacyZlibCompressionLevel > 255) ? true : false)
+		if ((legacyZlibCompressionLevel < 1 || legacyZlibCompressionLevel > 1000) ? true : false)
 		{
-			throw new ArgumentOutOfRangeException("options", "PlayGo chunk count must be in the range 1..255.");
+			throw new ArgumentOutOfRangeException("options", "PlayGo chunk count must be in the range 1..1000.");
 		}
 		ProsperoPublisherImageMode publisherImageMode = options.PublisherImageMode;
 		if (publisherImageMode != ProsperoPublisherImageMode.Native && publisherImageMode != ProsperoPublisherImageMode.PlaintextNoAuth)

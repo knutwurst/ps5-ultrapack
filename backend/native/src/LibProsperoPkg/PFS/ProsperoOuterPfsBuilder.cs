@@ -553,7 +553,7 @@ public static class ProsperoOuterPfsBuilder
 			{
 				throw new ArgumentException("Mapped outer-PFS sources require a nonnegative length and a stream factory.", "files");
 			}
-			lengths[i] = prosperoOuterFileSource.StreamLength ?? new FileInfo(prosperoOuterFileSource.Path).Length;
+			lengths[i] = prosperoOuterFileSource.StreamLength ?? SourceHooks.LengthOf(new FileInfo(prosperoOuterFileSource.Path));
 			long num3 = Math.Max(1L, checked(lengths[i] + 65536 - 1) / 65536);
 			checked
 			{

@@ -1586,6 +1586,11 @@ public sealed class ProsperoPs5InnerImageAssembler
 		}
 		EncodedBlock? EncodeKraken(ReadOnlySpan<byte> input, int level)
 		{
+			// ultrapack: a rebuild can take over the block an old package holds for exactly these bytes
+			if (SourceHooks.TryReuse(input, level, out EncodedBlock? reused))
+			{
+				return reused;
+			}
 			if (!_useBuiltInKraken)
 			{
 				return ProsperoReducedKrakenEncoder.EncodeBlock(input, level, _publishingToolsLibraryPath);

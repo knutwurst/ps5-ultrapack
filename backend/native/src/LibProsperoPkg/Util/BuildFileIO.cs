@@ -25,6 +25,12 @@ internal static class BuildFileIO
 
 	internal static FileStream Open(string path, FileMode mode, FileAccess access = FileAccess.ReadWrite, FileShare share = FileShare.None, int bufferSize = 4096, FileOptions options = FileOptions.None)
 	{
+		// ultrapack: the tool can hand over its own stream, e.g. to write the inner image straight into the package
+		FileStream? hooked = SourceHooks.TryOpenFile(path, (int)mode);
+		if (hooked != null)
+		{
+			return hooked;
+		}
 		ArgumentOutOfRangeException.ThrowIfNegative(bufferSize, "bufferSize");
 		return Retry(path, () =>
 		{

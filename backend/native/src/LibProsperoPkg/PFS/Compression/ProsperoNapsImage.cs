@@ -890,7 +890,7 @@ public static class ProsperoNapsImage
 		pfsImage.Position = span.StoredOffset;
 		pfsImage.ReadExactly(array);
 		byte[] array2 = new byte[span.UncompressedLength];
-		if (!IsDeduplicatedZeroSpan(span))
+		if (!IsStoredZeroSpan(span, array))
 		{
 			if (span.CompressedLength == span.UncompressedLength)
 			{
@@ -961,6 +961,24 @@ public static class ProsperoNapsImage
 			return span.ShuffleIndex == 0;
 		}
 		return false;
+	}
+
+	// ultrapack: a half that holds one byte value is stored as an 8-byte single-symbol array; it is zeros only
+	// when that symbol is 0 (bytes 6..7 are 40 00). Any other value goes through the decoder.
+	private static bool IsStoredZeroSpan(ProsperoNapsSpan span, byte[] stored)
+	{
+		if (!IsDeduplicatedZeroSpan(span))
+		{
+			return false;
+		}
+		for (int i = 0; i + 8 <= stored.Length; i += 8)
+		{
+			if (stored[i + 6] != 0x40 || stored[i + 7] != 0)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static int ResolveCblockInfoIndex(NapsLayoutDocument layout, long uncompressedOffset)

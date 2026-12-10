@@ -1006,7 +1006,7 @@ public static class ProsperoNapsMeta
 		}
 		if (!string.IsNullOrWhiteSpace(context.PhysicalInnerImagePath))
 		{
-			return new FileStream(context.PhysicalInnerImagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan);
+			return BuildFileIO.Open(context.PhysicalInnerImagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan);
 		}
 		if (!context.PhysicalInnerImage.IsEmpty)
 		{

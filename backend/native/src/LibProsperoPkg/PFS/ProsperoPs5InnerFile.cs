@@ -34,7 +34,7 @@ public sealed class ProsperoPs5InnerFile
 			{
 				return num;
 			}
-			long num2 = ((SourcePath != null) ? new FileInfo(SourcePath).Length : (Data?.LongLength ?? 0));
+			long num2 = ((SourcePath != null) ? SourceHooks.LengthOf(new FileInfo(SourcePath)) : (Data?.LongLength ?? 0));
 			long num3 = Interlocked.CompareExchange(ref _cachedLength, num2, -1L);
 			if (num3 < 0)
 			{
@@ -46,6 +46,12 @@ public sealed class ProsperoPs5InnerFile
 
 	internal Stream OpenRead()
 	{
+		// ultrapack: a stand-in file is read through SourceHooks
+		Stream? stream = SourceHooks.TryOpen(SourcePath);
+		if (stream != null)
+		{
+			return stream;
+		}
 		if (SourcePath == null)
 		{
 			return new MemoryStream(Data ?? Array.Empty<byte>(), writable: false);

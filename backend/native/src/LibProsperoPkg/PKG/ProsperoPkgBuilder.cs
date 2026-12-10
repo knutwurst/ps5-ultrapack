@@ -252,9 +252,9 @@ public static class ProsperoPkgBuilder
 		}
 		ProsperoPlayGoLanguages.Validate(props.PlayGoLanguageMask);
 		legacyZlibCompressionLevel = props.PlayGoChunkCount;
-		if ((legacyZlibCompressionLevel < 1 || legacyZlibCompressionLevel > 255) ? true : false)
+		if ((legacyZlibCompressionLevel < 1 || legacyZlibCompressionLevel > 1000) ? true : false)
 		{
-			throw new ArgumentOutOfRangeException("props", "PlayGo chunk count must be in the range 1..255.");
+			throw new ArgumentOutOfRangeException("props", "PlayGo chunk count must be in the range 1..1000.");
 		}
 		ProsperoPublisherImageMode publisherImageMode = props.PublisherImageMode;
 		if (publisherImageMode != ProsperoPublisherImageMode.Native && publisherImageMode != ProsperoPublisherImageMode.PlaintextNoAuth)
@@ -925,6 +925,8 @@ public static class ProsperoPkgBuilder
 			ulong num9 = Math.Min((num7 >= 65536) ? (num7 - 65536) : 0, num8);
 			ulong mchunk1Size = num8 - num9;
 			IReadOnlyList<ProsperoPlayGo.ChunkExtent> mappedExtents = ((playGoSourceConfiguration.SourceLayout == null) ? null : ProsperoPlayGo.BuildMappedExtents(prosperoPs5InnerImageResult, afidChunks, checked(65536 + (ulong)prosperoOuterPackageFileResult.FileFirstBlock[0] * 65536), num8));
+			// ultrapack: the tool's own PlayGo writer gets the finished inner image, its offset and the image size
+			SourceHooks.CapturePlayGo(prosperoPs5InnerImageResult, checked(65536 + (ulong)prosperoOuterPackageFileResult.FileFirstBlock[0] * 65536), num8);
 			Pkg pkg = BuildContainer(props, array4, sourceFolder, (ulong)prosperoOuterPackageFileResult.PfsSize, prosperoOuterPackageFileResult.ImageDigests.Length, playgoFileCount, num9, mchunk1Size, list, publisherNwonly: true, array3, log, playGoSourceConfiguration, mappedExtents, fileChunks);
 			((GenericEntry)pkg.Entries.First((Entry e) => e.Id == EntryId.IMAGEDIGS_DAT)).FileData = ProsperoImageDigests.ToStoredImageDigestTable(prosperoOuterPackageFileResult.ImageDigests);
 			bool flag6 = false;
@@ -1317,7 +1319,8 @@ public static class ProsperoPkgBuilder
 			}
 		}
 		logger?.Invoke($"Source tree scan: complete. {scannedFiles:N0} files, {scannedBytes:N0} bytes.");
-		string[] array = new string[3] { "ampr_emu.index", "entitlements.txt", "entitlement_key.dat" };
+		// ultrapack: /ampr_emu.index stays, the AMPR emulator in fakelib/ reads it at run time
+		string[] array = new string[2] { "entitlements.txt", "entitlement_key.dat" };
 		foreach (string name in array)
 		{
 			if (fSDir.Files.RemoveAll((FSFile file) => file.name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0)
@@ -1792,14 +1795,9 @@ public static class ProsperoPkgBuilder
 			}
 			return fSDir3;
 		}
+		// ultrapack: fakelib/ stays as it is; a backported title needs its AMPR and PlayGo emulators there
 		static void FilterFakeLibraryDirectory(FSDir rootDir)
 		{
-			FSDir fSDir3 = rootDir.Dirs.FirstOrDefault((FSDir directory) => directory.name.Equals("fakelib", StringComparison.OrdinalIgnoreCase));
-			if (fSDir3 != null)
-			{
-				fSDir3.name = "fakelib";
-				fSDir3.Files.RemoveAll((FSFile file) => file.name.Equals("libSceAmpr.sprx", StringComparison.OrdinalIgnoreCase) || file.name.Equals("libScePlayGo.sprx", StringComparison.OrdinalIgnoreCase));
-			}
 		}
 		Dictionary<string, FSDir> GetDirectoryIndex(FSDir directory)
 		{
@@ -1910,6 +1908,11 @@ public static class ProsperoPkgBuilder
 			}
 			foreach (FileSystemInfo item in new DirectoryInfo(path).EnumerateFileSystemInfos())
 			{
+				// ultrapack: OS junk such as macOS "._" sidecars never goes into a package
+				if (SourceHooks.IsJunk(item.Name))
+				{
+					continue;
+				}
 				cancellationToken.ThrowIfCancellationRequested();
 				if (item is DirectoryInfo directoryInfo)
 				{
@@ -1953,7 +1956,8 @@ public static class ProsperoPkgBuilder
 								continue;
 							}
 						}
-						node.Files.Add(new FSFile(fileInfo.FullName, fileInfo.Length)
+						// ultrapack: sizes through SourceHooks, a stand-in has the size of the file it stands for
+						node.Files.Add(new FSFile(fileInfo.FullName, SourceHooks.LengthOf(fileInfo))
 						{
 							name = name2,
 							Parent = node
@@ -1961,7 +1965,7 @@ public static class ProsperoPkgBuilder
 						scannedFiles++;
 						checked
 						{
-							scannedBytes += fileInfo.Length;
+							scannedBytes += SourceHooks.LengthOf(fileInfo);
 							ReportScanProgress();
 						}
 					}
@@ -2225,6 +2229,8 @@ public static class ProsperoPkgBuilder
 				(8209u, "playgo-ficm.dat", tuple?.Item2 ?? (publisherNwonly ? ProsperoPlayGo.BuildFicm(new byte[checked((int)unchecked(playgoFileCount / 2))]) : ProsperoPlayGo.BuildFicm(playgoFileCount))),
 				(12288u, "playgo-scenario.json", playGoSourceConfiguration.ScenarioJson ?? ProsperoPlayGo.BuildScenarioJson(playGoSourceConfiguration.Counts.ScenarioCount, num, playGoSourceConfiguration.DefaultScenarioId))
 			};
+			// ultrapack: the tool may replace playgo-chunk.dat, the hash table and the ficm here
+			SourceHooks.ApplyPlayGo(array4);
 			for (int initialChunkCount = 0; initialChunkCount < array4.Length; initialChunkCount++)
 			{
 				var (id, name, fileData) = array4[initialChunkCount];
@@ -3597,7 +3603,8 @@ public static class ProsperoPkgBuilder
 				bool flag2 = num3 - 1024 <= 1;
 				flag = flag2;
 			}
-			if (flag || text5.EndsWith(".dds", StringComparison.Ordinal) || GeneratedEntryIds.Contains(num3) || !emitted.Add(num3))
+			// ultrapack: localized icon0_NN.dds and pic1_NN.dds are packed too; the fixed table above already emitted the four base names
+			if (flag || GeneratedEntryIds.Contains(num3) || !emitted.Add(num3))
 			{
 				continue;
 			}

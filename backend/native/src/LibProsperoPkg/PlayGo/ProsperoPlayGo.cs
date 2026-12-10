@@ -311,7 +311,8 @@ public static class ProsperoPlayGo
 				throw new InvalidDataException("playgo-scenario.json requires an integer scenarioCount.");
 			}
 		}
-		bool flag = ((num < 1 || num > 255) ? true : false);
+		// ultrapack: up to 1000 PlayGo chunks, the limit of the format (was 255)
+		bool flag = ((num < 1 || num > 1000) ? true : false);
 		bool flag2 = flag;
 		if (!flag2)
 		{
@@ -337,7 +338,7 @@ public static class ProsperoPlayGo
 					{
 						int num = BinaryPrimitives.ReadUInt16LittleEndian(data[10..]);
 						int num2 = BinaryPrimitives.ReadUInt16LittleEndian(data[14..]);
-						bool flag = ((num < 1 || num > 255) ? true : false);
+						bool flag = ((num < 1 || num > 1000) ? true : false);
 						bool flag2 = flag;
 						if (!flag2)
 						{
@@ -557,7 +558,7 @@ public static class ProsperoPlayGo
 	public static LanguageChunkLayout BuildLanguageChunkLayout(ulong totalSize, int chunkCount, ulong languageMask)
 	{
 		ProsperoPlayGoLanguages.Validate(languageMask);
-		if ((chunkCount < 1 || chunkCount > 255) ? true : false)
+		if ((chunkCount < 1 || chunkCount > 1000) ? true : false)
 		{
 			throw new ArgumentOutOfRangeException("chunkCount");
 		}
@@ -569,15 +570,14 @@ public static class ProsperoPlayGo
 			return new LanguageChunkLayout(array, array2);
 		}
 		ProsperoPlayGoLanguages.Language[] array3 = ProsperoPlayGoLanguages.Supported.Where((ProsperoPlayGoLanguages.Language language) => (language.Mask & languageMask) != 0).ToArray();
-		int num = Math.Min(array3.Length, chunkCount - 1);
+		// ultrapack: every chunk after the first gets an extent, not only one per language (at most 31)
+		int num = chunkCount - 1;
 		if (num == 0 || totalSize <= (ulong)num)
 		{
 			return new LanguageChunkLayout(array, array2);
 		}
-		for (int num2 = 0; num2 < num; num2++)
-		{
-			array2[num2 + 1] = 0uL;
-		}
+		// ultrapack: every chunk keeps the package's whole language mask, as in official packages; a console
+		// only installs a chunk that carries its own language. The round robin below then changes nothing.
 		for (int num3 = 0; num3 < array3.Length; num3++)
 		{
 			array2[num3 % num + 1] |= array3[num3].Mask;
@@ -610,9 +610,9 @@ public static class ProsperoPlayGo
 			throw new ArgumentException("Content id must be exactly 36 characters.", "contentId");
 		}
 		int count = mainChunkSizes.Count;
-		if ((count < 1 || count > 255) ? true : false)
+		if ((count < 1 || count > 1000) ? true : false)
 		{
-			throw new ArgumentOutOfRangeException("mainChunkSizes", "PlayGo requires 1..255 chunks.");
+			throw new ArgumentOutOfRangeException("mainChunkSizes", "PlayGo requires 1..1000 chunks.");
 		}
 		if ((scenarioCount < 1 || scenarioCount > 5) ? true : false)
 		{
@@ -1468,7 +1468,8 @@ public static class ProsperoPlayGo
 
 	internal static bool IsOmittedSourcePath(string path)
 	{
-		if (!path.Equals("decrypted", StringComparison.OrdinalIgnoreCase) && !path.StartsWith("decrypted/", StringComparison.OrdinalIgnoreCase) && !path.Equals("ampr_emu.index", StringComparison.OrdinalIgnoreCase) && !path.Equals("entitlements.txt", StringComparison.OrdinalIgnoreCase))
+		// ultrapack: ampr_emu.index is game data, not a host artefact
+		if (!path.Equals("decrypted", StringComparison.OrdinalIgnoreCase) && !path.StartsWith("decrypted/", StringComparison.OrdinalIgnoreCase) && !path.Equals("entitlements.txt", StringComparison.OrdinalIgnoreCase))
 		{
 			return path.Equals("entitlement_key.dat", StringComparison.OrdinalIgnoreCase);
 		}
