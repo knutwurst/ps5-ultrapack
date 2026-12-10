@@ -1,82 +1,103 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+//
+// ---------------------------------------------------------------------------------------------------
+// Kraken (newLZ) bit writer — the exact inverse of KrakenBitReader.
+//
+// The bit-level layout it produces is the public Kraken format; the inverse derivation is an
+// index-based translation of a GPLv3-licensed third-party decompressor (see NOTICE for the
+// attribution). LibProsperoPkg is licensed under the GNU GPLv3 (section 13 permits combining GPLv3 code).
+//
+// Bits are packed MSB-first to mirror the reader's 24-bit refill window. A "forward" stream's bytes go
+// at the start of the bit region in order; a "backward" stream's bytes are written in reverse order onto the region's
+// tail (region = forwardBytes ++ reverse(backwardBytes)) so the two readers meet at the same byte.
+// ---------------------------------------------------------------------------------------------------
+#nullable enable
 using System.Collections.Generic;
 using System.Numerics;
 
 namespace LibProsperoPkg.PFS.Compression.Oodle;
 
+/// <summary>Accumulates bits MSB-first into bytes; one instance per bitstream direction.</summary>
 internal sealed class KrakenBitWriter
 {
-	private readonly List<byte> _bytes = new List<byte>();
+    private readonly List<byte> _bytes = new();
+    private uint _cur;
+    private int _curBits;
 
-	private uint _cur;
+    /// <summary>Number of whole bytes produced once the trailing partial byte is flushed.</summary>
+    public int ByteLength => _bytes.Count + (_curBits > 0 ? 1 : 0);
 
-	private int _curBits;
+    /// <summary>Writes the low <paramref name="n"/> bits of <paramref name="value"/>, MSB-first.</summary>
+    public void WriteBits(uint value, int n)
+    {
+        for (int i = n - 1; i >= 0; i--)
+            WriteBit((value >> i) & 1);
+    }
 
-	public int ByteLength => _bytes.Count + ((_curBits > 0) ? 1 : 0);
+    /// <summary>Writes <paramref name="count"/> zero bits.</summary>
+    public void WriteZeros(int count)
+    {
+        for (int i = 0; i < count; i++)
+            WriteBit(0);
+    }
 
-	public void WriteBits(uint value, int n)
-	{
-		for (int num = n - 1; num >= 0; num--)
-		{
-			WriteBit((value >> num) & 1);
-		}
-	}
+    private void WriteBit(uint bit)
+    {
+        _cur = (_cur << 1) | (bit & 1);
+        _curBits++;
+        if (_curBits == 8)
+        {
+            _bytes.Add((byte)_cur);
+            _cur = 0;
+            _curBits = 0;
+        }
+    }
 
-	public void WriteZeros(int count)
-	{
-		for (int i = 0; i < count; i++)
-		{
-			WriteBit(0u);
-		}
-	}
+    /// <summary>Writes the Elias-gamma length-stream-size prefix for <paramref name="size"/> (>= 0).</summary>
+    public void WriteLenStreamSizePrefix(int size)
+    {
+        uint field = (uint)size + 1;
+        int fieldBits = 32 - BitOperations.LeadingZeroCount(field);
+        WriteZeros(fieldBits - 1);
+        WriteBits(field, fieldBits);
+    }
 
-	private void WriteBit(uint bit)
-	{
-		_cur = (_cur << 1) | (bit & 1);
-		_curBits++;
-		if (_curBits == 8)
-		{
-			_bytes.Add((byte)_cur);
-			_cur = 0u;
-			_curBits = 0;
-		}
-	}
+    /// <summary>Writes a Kraken length code for <paramref name="value"/> (the u32 length-stream value).</summary>
+    public void WriteLength(uint value)
+    {
+        uint field = value + 64;
+        int fieldBits = 32 - BitOperations.LeadingZeroCount(field);
+        WriteZeros(fieldBits - 7);
+        WriteBits(field, fieldBits);
+    }
 
-	public void WriteLenStreamSizePrefix(int size)
-	{
-		uint value = (uint)(size + 1);
-		int num = 32 - BitOperations.LeadingZeroCount(value);
-		WriteZeros(num - 1);
-		WriteBits(value, num);
-	}
+    /// <summary>
+    /// Encodes distance <paramref name="distance"/> (>= 8): returns the packed-offset command byte and
+    /// writes the associated extra bits. Only the &lt; 0xF0 bucket (window &lt;= 256 KiB) is produced.
+    /// </summary>
+    public byte WriteDistance(int distance)
+    {
+        uint t = (uint)distance + 248;
+        int top = 31 - BitOperations.LeadingZeroCount(t); // floor(log2(t))
+        int vhi = top - 8;
+        uint rem = t - (1u << (vhi + 8));
+        uint vlo = rem & 0xF;
+        uint e = rem >> 4;
+        int n = vhi + 4;
+        WriteBits(e, n);
+        return (byte)((vhi << 4) | (int)vlo);
+    }
 
-	public void WriteLength(uint value)
-	{
-		uint value2 = value + 64;
-		int num = 32 - BitOperations.LeadingZeroCount(value2);
-		WriteZeros(num - 7);
-		WriteBits(value2, num);
-	}
-
-	public byte WriteDistance(int distance)
-	{
-		uint num = (uint)(distance + 248);
-		int num2 = 31 - BitOperations.LeadingZeroCount(num) - 8;
-		int num3 = (int)num - (1 << num2 + 8);
-		uint num4 = (uint)(num3 & 0xF);
-		uint value = (uint)num3 >> 4;
-		int n = num2 + 4;
-		WriteBits(value, n);
-		return (byte)((uint)(num2 << 4) | num4);
-	}
-
-	public byte[] ToBytes()
-	{
-		if (_curBits > 0)
-		{
-			_bytes.Add((byte)(_cur << 8 - _curBits));
-			_cur = 0u;
-			_curBits = 0;
-		}
-		return _bytes.ToArray();
-	}
+    /// <summary>Flushes any partial byte (zero-padded) and returns the produced bytes in write order.</summary>
+    public byte[] ToBytes()
+    {
+        if (_curBits > 0)
+        {
+            _bytes.Add((byte)(_cur << (8 - _curBits)));
+            _cur = 0;
+            _curBits = 0;
+        }
+        return _bytes.ToArray();
+    }
 }

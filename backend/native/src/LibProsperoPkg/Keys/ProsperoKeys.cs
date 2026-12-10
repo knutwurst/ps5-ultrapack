@@ -1,3 +1,9 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+//
+// Public RSA-3072 moduli recovered from the encrypted container-parameters profile embedded in
+// sc2.exe. These are public wrapping/verification keys, not private publisher signing material.
+
 using System;
 using System.IO;
 using System.Reflection;
@@ -5,145 +11,138 @@ using System.Security.Cryptography;
 
 namespace LibProsperoPkg.Keys;
 
+/// <summary>
+/// Provides access to the embedded research/test key material used by the package pipeline.
+/// <see cref="IsAvailable"/> reports whether every embedded resource could be loaded.
+/// </summary>
 public static class ProsperoKeys
 {
-	private const string RsaPemResource = "LibProsperoPkg.Keys.Data.pkg_meta_rsa_key.pem";
+    private const string RsaPemResource = "LibProsperoPkg.Keys.Data.pkg_meta_rsa_key.pem";
+    private const string PasscodeResource = "LibProsperoPkg.Keys.Data.passcode.bin";
+    private const string MountImageResource = "LibProsperoPkg.Keys.Data.mount_image.bin";
+    private const string TokenResource = "LibProsperoPkg.Keys.Data.token.hex";
 
-	private const string PasscodeResource = "LibProsperoPkg.Keys.Data.passcode.bin";
+    private static readonly Lazy<RSAParameters?> _metadataRsa = new(LoadMetadataRsaParameters);
+    private static readonly Lazy<byte[]?> _passcodeKey = new(() => TryLoadBytes(PasscodeResource));
+    private static readonly Lazy<byte[]?> _mountImageKey = new(() => TryLoadBytes(MountImageResource));
+    private static readonly Lazy<byte[]?> _tokenKey = new(() => TryLoadHex(TokenResource));
 
-	private const string MountImageResource = "LibProsperoPkg.Keys.Data.mount_image.bin";
+    /// <summary>True when every embedded research/test resource was loaded successfully.</summary>
+    public static bool IsAvailable =>
+        _metadataRsa.Value is not null
+        && IsPublisherRsaProfileAvailable;
 
-	private const string TokenResource = "LibProsperoPkg.Keys.Data.token.hex";
+    /// <summary>
+    /// True when all public RSA-3072 banks embedded in the matching <c>sc2.exe</c> profile are
+    /// available: seven passcode moduli, the mount-image modulus and the token-verification modulus.
+    /// </summary>
+    public static bool IsPublisherRsaProfileAvailable =>
+        _passcodeKey.Value is { Length: 7 * 384 }
+        && _mountImageKey.Value is { Length: 384 }
+        && _tokenKey.Value is { Length: 384 };
 
-	private static readonly Lazy<RSAParameters?> _metadataRsa = new Lazy<RSAParameters?>(LoadMetadataRsaParameters);
+    /// <summary>
+    /// The PKG-metadata RSA-3072 private key. Returns a fresh
+    /// <see cref="RSA"/> instance the caller owns and must dispose.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The embedded key could not be loaded.</exception>
+    public static RSA CreateMetadataRsa()
+    {
+        if (_metadataRsa.Value is not { } parameters)
+            throw new InvalidOperationException("The PS5 PKG-metadata RSA-3072 key is unavailable.");
 
-	private static readonly Lazy<byte[]?> _passcodeKey = new Lazy<byte[]>(() => TryLoadBytes("LibProsperoPkg.Keys.Data.passcode.bin"));
+        var rsa = RSA.Create();
+        rsa.ImportParameters(parameters);
+        return rsa;
+    }
 
-	private static readonly Lazy<byte[]?> _mountImageKey = new Lazy<byte[]>(() => TryLoadBytes("LibProsperoPkg.Keys.Data.mount_image.bin"));
+    /// <summary>
+    /// Seven concatenated RSA-3072 public moduli from the publishing profile's
+    /// <c>&lt;passcode&gt;</c> bank.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The embedded key could not be loaded.</exception>
+    public static ReadOnlySpan<byte> PasscodeKey =>
+        _passcodeKey.Value ?? throw new InvalidOperationException("The PS5 passcode key is unavailable.");
 
-	private static readonly Lazy<byte[]?> _tokenKey = new Lazy<byte[]>(() => TryLoadHex("LibProsperoPkg.Keys.Data.token.hex"));
+    /// <summary>
+    /// RSA-3072 public modulus from <c>&lt;mount-image&gt;</c>; used to wrap the 32-byte
+    /// PFS image key placed at the beginning of IMAGE_KEY.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The embedded key could not be loaded.</exception>
+    public static ReadOnlySpan<byte> MountImageKey =>
+        _mountImageKey.Value ?? throw new InvalidOperationException("The PS5 mount-image key is unavailable.");
 
-	public static bool IsAvailable
-	{
-		get
-		{
-			if (_metadataRsa.Value.HasValue)
-			{
-				return IsPublisherRsaProfileAvailable;
-			}
-			return false;
-		}
-	}
+    /// <summary>
+    /// RSA-3072 public modulus from <c>&lt;token&gt;</c>; used by <c>sc2.exe</c> to verify
+    /// RS256 JWS/JWT authorization tokens. It is not used to build ordinary CNT/PPR-PFS images.
+    /// </summary>
+    public static ReadOnlySpan<byte> TokenKey =>
+        _tokenKey.Value ?? throw new InvalidOperationException("The PS5 token key is unavailable.");
 
-	public static bool IsPublisherRsaProfileAvailable
-	{
-		get
-		{
-			byte[] value = _passcodeKey.Value;
-			if (value != null && value.Length == 2688)
-			{
-				value = _mountImageKey.Value;
-				if (value != null && value.Length == 384)
-				{
-					value = _tokenKey.Value;
-					if (value != null)
-					{
-						return value.Length == 384;
-					}
-					return false;
-				}
-			}
-			return false;
-		}
-	}
+    /// <summary>Returns one RSA-3072 modulus from the seven-element passcode bank.</summary>
+    public static ReadOnlySpan<byte> GetPasscodeModulus(int index)
+    {
+        if ((uint)index >= 7)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        return PasscodeKey.Slice(index * 384, 384);
+    }
 
-	public static ReadOnlySpan<byte> PasscodeKey => _passcodeKey.Value ?? throw new InvalidOperationException("The PS5 passcode key is unavailable.");
+    private static RSAParameters? LoadMetadataRsaParameters()
+    {
+        try
+        {
+            var pem = LoadText(RsaPemResource);
+            if (pem is null) return null;
 
-	public static ReadOnlySpan<byte> MountImageKey => _mountImageKey.Value ?? throw new InvalidOperationException("The PS5 mount-image key is unavailable.");
+            using var rsa = RSA.Create();
+            rsa.ImportFromPem(pem);
+            // Export including private parameters so we can re-import on demand without
+            // keeping a single shared (and disposable) instance alive.
+            return rsa.ExportParameters(true);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-	public static ReadOnlySpan<byte> TokenKey => _tokenKey.Value ?? throw new InvalidOperationException("The PS5 token key is unavailable.");
+    private static string? LoadText(string resourceName)
+    {
+        using var stream = OpenResource(resourceName);
+        if (stream is null) return null;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
 
-	public static RSA CreateMetadataRsa()
-	{
-		RSAParameters parameters = _metadataRsa.Value ?? throw new InvalidOperationException("The PS5 PKG-metadata RSA-3072 key is unavailable.");
-		RSA rSA = RSA.Create();
-		rSA.ImportParameters(parameters);
-		return rSA;
-	}
+    private static byte[]? TryLoadBytes(string resourceName)
+    {
+        try
+        {
+            using var stream = OpenResource(resourceName);
+            if (stream is null) return null;
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            return ms.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-	public static ReadOnlySpan<byte> GetPasscodeModulus(int index)
-	{
-		if ((uint)index >= 7u)
-		{
-			throw new ArgumentOutOfRangeException("index");
-		}
-		return PasscodeKey.Slice(index * 384, 384);
-	}
+    private static byte[]? TryLoadHex(string resourceName)
+    {
+        try
+        {
+            string? value = LoadText(resourceName);
+            return value is null ? null : Convert.FromHexString(value.Trim());
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-	private static RSAParameters? LoadMetadataRsaParameters()
-	{
-		try
-		{
-			string text = LoadText("LibProsperoPkg.Keys.Data.pkg_meta_rsa_key.pem");
-			if (text == null)
-			{
-				return null;
-			}
-			using RSA rSA = RSA.Create();
-			rSA.ImportFromPem(text);
-			return rSA.ExportParameters(includePrivateParameters: true);
-		}
-		catch
-		{
-			return null;
-		}
-	}
-
-	private static string? LoadText(string resourceName)
-	{
-		using Stream stream = OpenResource(resourceName);
-		if (stream == null)
-		{
-			return null;
-		}
-		using StreamReader streamReader = new StreamReader(stream);
-		return streamReader.ReadToEnd();
-	}
-
-	private static byte[]? TryLoadBytes(string resourceName)
-	{
-		try
-		{
-			using Stream stream = OpenResource(resourceName);
-			if (stream == null)
-			{
-				return null;
-			}
-			using MemoryStream memoryStream = new MemoryStream();
-			stream.CopyTo(memoryStream);
-			return memoryStream.ToArray();
-		}
-		catch
-		{
-			return null;
-		}
-	}
-
-	private static byte[]? TryLoadHex(string resourceName)
-	{
-		try
-		{
-			string text = LoadText(resourceName);
-			return (text == null) ? null : Convert.FromHexString(text.Trim());
-		}
-		catch
-		{
-			return null;
-		}
-	}
-
-	private static Stream? OpenResource(string resourceName)
-	{
-		return typeof(ProsperoKeys).GetTypeInfo().Assembly.GetManifestResourceStream(resourceName);
-	}
+    private static Stream? OpenResource(string resourceName) =>
+        typeof(ProsperoKeys).GetTypeInfo().Assembly.GetManifestResourceStream(resourceName);
 }

@@ -1,3 +1,6 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,172 +10,210 @@ using LibProsperoPkg.Util;
 
 namespace LibProsperoPkg.PKG;
 
-public sealed class ProsperoDirectoryRetailFinalizationProvider : IProsperoRetailFinalizationProvider
+/// <summary>
+/// Replays trusted standard-Retail finalization artifacts from a directory, but only when their
+/// SHA3-256 request bindings match the exact FIH and CNT produced by the current build.
+/// </summary>
+/// <remarks>
+/// This provider does not create publisher signatures. It makes an authorized/captured result a
+/// first-class, fail-closed build input and prevents material from one package revision being
+/// silently attached to another. Use <see cref="ExportFromPackage"/> to preserve the four files
+/// from an existing standard-Retail package.
+/// </remarks>
+public sealed class ProsperoDirectoryRetailFinalizationProvider :
+    IProsperoRetailFinalizationProvider
 {
-	public const string FihRequestDigestFileName = "retail_fih_request.sha3";
+    public const string FihRequestDigestFileName = "retail_fih_request.sha3";
+    public const string FihFinalizationFileName = "retail_fih_finalization.bin";
+    public const string CntRequestDigestFileName = "retail_cnt_request.sha3";
+    public const string CntAuthenticationFileName = "retail_cnt_authentication.bin";
 
-	public const string FihFinalizationFileName = "retail_fih_finalization.bin";
+    private readonly string directory;
 
-	public const string CntRequestDigestFileName = "retail_cnt_request.sha3";
+    public ProsperoDirectoryRetailFinalizationProvider(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        this.directory = Path.GetFullPath(directory);
+    }
 
-	public const string CntAuthenticationFileName = "retail_cnt_authentication.bin";
+    public ProsperoRetailFinalizationResult FinalizeFih(
+        ProsperoRetailFinalizationRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ValidateFihRequest(request.FihHeader.Span);
+        ValidateBinding(
+            request.FihHeader.Span,
+            FihRequestDigestFileName,
+            "FIH");
+        return new ProsperoRetailFinalizationResult
+        {
+            FihFinalizationMaterial = ReadExact(
+                FihFinalizationFileName,
+                ProsperoPkgLayout.FihRetailFinalizationSize),
+        };
+    }
 
-	private readonly string directory;
+    public byte[] FinalizeCntHeader(
+        ProsperoRetailCntFinalizationRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.CntHeader.Length != 0x1000)
+            throw new InvalidDataException(
+                $"The standard-Retail CNT request must contain exactly 0x1000 bytes, " +
+                $"not 0x{request.CntHeader.Length:X}.");
+        ValidateBinding(
+            request.CntHeader.Span,
+            CntRequestDigestFileName,
+            "CNT");
+        return ReadExact(
+            CntAuthenticationFileName,
+            ProsperoPublisherRsa.ModulusSize);
+    }
 
-	public ProsperoDirectoryRetailFinalizationProvider(string directory)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(directory, "directory");
-		this.directory = Path.GetFullPath(directory);
-	}
+    /// <summary>
+    /// Exports request-bound FIH/CNT artifacts from a completed standard-Retail package.
+    /// The result can finalize only a byte-identical deterministic rebuild.
+    /// </summary>
+    public static IReadOnlyList<string> ExportFromPackage(
+        string packagePath,
+        string outputDirectory,
+        bool overwrite = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
+        string package = Path.GetFullPath(packagePath);
+        string output = Path.GetFullPath(outputDirectory);
 
-	public ProsperoRetailFinalizationResult FinalizeFih(ProsperoRetailFinalizationRequest request)
-	{
-		ArgumentNullException.ThrowIfNull(request, "request");
-		ValidateFihRequest(request.FihHeader.Span);
-		ValidateBinding(request.FihHeader.Span, "retail_fih_request.sha3", "FIH");
-		return new ProsperoRetailFinalizationResult
-		{
-			FihFinalizationMaterial = ReadExact("retail_fih_finalization.bin", 768)
-		};
-	}
+        using var input = File.OpenRead(package);
+        ProsperoPkg parsed = ProsperoPkgReader.Read(input);
+        ProsperoFihHeader fih = parsed.Fih
+            ?? throw new InvalidDataException(
+                "A finalized FIH package is required to export Retail artifacts.");
+        if (!fih.IsOfficial)
+            return Array.Empty<string>();
+        if (fih.EmbeddedCntOffset > long.MaxValue)
+            throw new InvalidDataException("The embedded CNT offset exceeds the supported range.");
 
-	public byte[] FinalizeCntHeader(ProsperoRetailCntFinalizationRequest request)
-	{
-		ArgumentNullException.ThrowIfNull(request, "request");
-		if (request.CntHeader.Length != 4096)
-		{
-			throw new InvalidDataException($"The standard-Retail CNT request must contain exactly 0x1000 bytes, not 0x{request.CntHeader.Length:X}.");
-		}
-		ValidateBinding(request.CntHeader.Span, "retail_cnt_request.sha3", "CNT");
-		return ReadExact("retail_cnt_authentication.bin", 384);
-	}
+        byte[] fihRequest = ReadRange(
+            input, 0, ProsperoPkgLayout.FihHeaderRegionSize);
+        byte[] fihMaterial = fihRequest.AsSpan(
+            ProsperoPkgLayout.FihRetailFinalizationOffset,
+            ProsperoPkgLayout.FihRetailFinalizationSize).ToArray();
+        if (IsAllZero(fihMaterial))
+            throw new InvalidDataException(
+                "The official FIH has no standard-Retail finalization material.");
+        fihRequest.AsSpan(
+            ProsperoPkgLayout.FihRetailFinalizationOffset,
+            ProsperoPkgLayout.FihRetailFinalizationSize).Clear();
+        ValidateFihRequest(fihRequest);
 
-	public static IReadOnlyList<string> ExportFromPackage(string packagePath, string outputDirectory, bool overwrite = false)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(packagePath, "packagePath");
-		ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory, "outputDirectory");
-		string fullPath = Path.GetFullPath(packagePath);
-		string output = Path.GetFullPath(outputDirectory);
-		using FileStream fileStream = File.OpenRead(fullPath);
-		ProsperoFihHeader prosperoFihHeader = ProsperoPkgReader.Read(fileStream).Fih ?? throw new InvalidDataException("A finalized FIH package is required to export Retail artifacts.");
-		if (!prosperoFihHeader.IsOfficial)
-		{
-			return Array.Empty<string>();
-		}
-		if (prosperoFihHeader.EmbeddedCntOffset > long.MaxValue)
-		{
-			throw new InvalidDataException("The embedded CNT offset exceeds the supported range.");
-		}
-		byte[] array = ReadRange(fileStream, 0L, 65536);
-		byte[] array2 = array.AsSpan(61440, 768).ToArray();
-		if (IsAllZero(array2))
-		{
-			throw new InvalidDataException("The official FIH has no standard-Retail finalization material.");
-		}
-		array.AsSpan(61440, 768).Clear();
-		ValidateFihRequest(array);
-		List<(string, byte[])> list;
-		string[] array5;
-		checked
-		{
-			long num = (long)prosperoFihHeader.EmbeddedCntOffset;
-			byte[] array3 = ReadRange(fileStream, num, 4096);
-			byte[] array4 = ReadRange(fileStream, num + 4096, 384);
-			if (IsAllZero(array4))
-			{
-				throw new InvalidDataException("The official CNT has no standard-Retail authentication material.");
-			}
-			list = new List<(string, byte[])>
-			{
-				("retail_fih_request.sha3", ProsperoSha3.HashData(array)),
-				("retail_fih_finalization.bin", array2),
-				("retail_cnt_request.sha3", ProsperoSha3.HashData(array3)),
-				("retail_cnt_authentication.bin", array4)
-			};
-			array5 = list.Select(((string Name, byte[] Data) file) => Path.Combine(output, file.Name)).ToArray();
-			if (!overwrite)
-			{
-				string text = array5.FirstOrDefault(File.Exists);
-				if (text != null)
-				{
-					throw new IOException("Refusing to overwrite an existing Retail artifact: " + text);
-				}
-			}
-			Directory.CreateDirectory(output);
-		}
-		for (int num2 = 0; num2 < list.Count; num2++)
-		{
-			File.WriteAllBytes(array5[num2], list[num2].Item2);
-		}
-		return array5;
-	}
+        long cntOffset = checked((long)fih.EmbeddedCntOffset);
+        byte[] cntRequest = ReadRange(input, cntOffset, 0x1000);
+        byte[] cntAuthentication = ReadRange(
+            input,
+            checked(cntOffset + 0x1000),
+            ProsperoPublisherRsa.ModulusSize);
+        if (IsAllZero(cntAuthentication))
+            throw new InvalidDataException(
+                "The official CNT has no standard-Retail authentication material.");
 
-	private void ValidateBinding(ReadOnlySpan<byte> request, string digestFileName, string displayName)
-	{
-		byte[] array = ReadExact(digestFileName, 32);
-		byte[] array2 = ProsperoSha3.HashData(request);
-		if (!CryptographicOperations.FixedTimeEquals(array, array2))
-		{
-			throw new InvalidDataException($"The {displayName} Retail artifact is bound to another request (expected SHA3-256 {Convert.ToHexString(array)}, actual {Convert.ToHexString(array2)}).");
-		}
-	}
+        var files = new List<(string Name, byte[] Data)>
+        {
+            (FihRequestDigestFileName, ProsperoSha3.HashData(fihRequest)),
+            (FihFinalizationFileName, fihMaterial),
+            (CntRequestDigestFileName, ProsperoSha3.HashData(cntRequest)),
+            (CntAuthenticationFileName, cntAuthentication),
+        };
+        string[] paths = files
+            .Select(file => Path.Combine(output, file.Name))
+            .ToArray();
+        if (!overwrite)
+        {
+            string? existing = paths.FirstOrDefault(File.Exists);
+            if (existing is not null)
+                throw new IOException(
+                    $"Refusing to overwrite an existing Retail artifact: {existing}");
+        }
 
-	private byte[] ReadExact(string fileName, int expectedLength)
-	{
-		string text = Path.Combine(directory, fileName);
-		if (!File.Exists(text))
-		{
-			throw new FileNotFoundException("Required standard-Retail artifact '" + fileName + "' was not found.", text);
-		}
-		byte[] array = File.ReadAllBytes(text);
-		if (array.Length != expectedLength)
-		{
-			throw new InvalidDataException($"{fileName} must contain exactly 0x{expectedLength:X} bytes, not 0x{array.Length:X}.");
-		}
-		if (IsAllZero(array))
-		{
-			throw new InvalidDataException(fileName + " is all zero.");
-		}
-		return array;
-	}
+        Directory.CreateDirectory(output);
+        for (int i = 0; i < files.Count; i++)
+            File.WriteAllBytes(paths[i], files[i].Data);
+        return paths;
+    }
 
-	private static void ValidateFihRequest(ReadOnlySpan<byte> fih)
-	{
-		if (fih.Length != 65536)
-		{
-			throw new InvalidDataException($"The standard-Retail FIH request must contain exactly 0x{65536:X} bytes.");
-		}
-		if (!fih.Slice(0, ProsperoPkgLayout.FihMagic.Length).SequenceEqual(ProsperoPkgLayout.FihMagic) || fih[5] != 128)
-		{
-			throw new InvalidDataException("The Retail finalization request is not an official FIH header.");
-		}
-		if (!IsAllZero(fih.Slice(61440, 768)))
-		{
-			throw new InvalidDataException("The FIH Retail finalization area must be zero in the signed request.");
-		}
-	}
+    private void ValidateBinding(
+        ReadOnlySpan<byte> request,
+        string digestFileName,
+        string displayName)
+    {
+        byte[] expected = ReadExact(
+            digestFileName,
+            ProsperoImageDigests.DigestSize);
+        byte[] actual = ProsperoSha3.HashData(request);
+        if (!CryptographicOperations.FixedTimeEquals(expected, actual))
+        {
+            throw new InvalidDataException(
+                $"The {displayName} Retail artifact is bound to another request " +
+                $"(expected SHA3-256 {Convert.ToHexString(expected)}, " +
+                $"actual {Convert.ToHexString(actual)}).");
+        }
+    }
 
-	private static byte[] ReadRange(Stream input, long offset, int length)
-	{
-		if (offset < 0 || offset > input.Length - length)
-		{
-			throw new InvalidDataException($"Retail artifact range 0x{offset:X}+0x{length:X} is outside the package.");
-		}
-		byte[] array = new byte[length];
-		input.Position = offset;
-		input.ReadExactly(array);
-		return array;
-	}
+    private byte[] ReadExact(string fileName, int expectedLength)
+    {
+        string path = Path.Combine(directory, fileName);
+        if (!File.Exists(path))
+            throw new FileNotFoundException(
+                $"Required standard-Retail artifact '{fileName}' was not found.",
+                path);
+        byte[] value = File.ReadAllBytes(path);
+        if (value.Length != expectedLength)
+            throw new InvalidDataException(
+                $"{fileName} must contain exactly 0x{expectedLength:X} bytes, " +
+                $"not 0x{value.Length:X}.");
+        if (IsAllZero(value))
+            throw new InvalidDataException($"{fileName} is all zero.");
+        return value;
+    }
 
-	private static bool IsAllZero(ReadOnlySpan<byte> value)
-	{
-		byte b = 0;
-		ReadOnlySpan<byte> readOnlySpan = value;
-		for (int i = 0; i < readOnlySpan.Length; i++)
-		{
-			byte b2 = readOnlySpan[i];
-			b |= b2;
-		}
-		return b == 0;
-	}
+    private static void ValidateFihRequest(ReadOnlySpan<byte> fih)
+    {
+        if (fih.Length != ProsperoPkgLayout.FihHeaderRegionSize)
+            throw new InvalidDataException(
+                $"The standard-Retail FIH request must contain exactly " +
+                $"0x{ProsperoPkgLayout.FihHeaderRegionSize:X} bytes.");
+        if (!fih[..ProsperoPkgLayout.FihMagic.Length]
+                .SequenceEqual(ProsperoPkgLayout.FihMagic) ||
+            fih[ProsperoPkgLayout.FihSignedByteOffset] != 0x80)
+        {
+            throw new InvalidDataException(
+                "The Retail finalization request is not an official FIH header.");
+        }
+        if (!IsAllZero(fih.Slice(
+                ProsperoPkgLayout.FihRetailFinalizationOffset,
+                ProsperoPkgLayout.FihRetailFinalizationSize)))
+        {
+            throw new InvalidDataException(
+                "The FIH Retail finalization area must be zero in the signed request.");
+        }
+    }
+
+    private static byte[] ReadRange(Stream input, long offset, int length)
+    {
+        if (offset < 0 || offset > input.Length - length)
+            throw new InvalidDataException(
+                $"Retail artifact range 0x{offset:X}+0x{length:X} is outside the package.");
+        byte[] result = new byte[length];
+        input.Position = offset;
+        input.ReadExactly(result);
+        return result;
+    }
+
+    private static bool IsAllZero(ReadOnlySpan<byte> value)
+    {
+        byte aggregate = 0;
+        foreach (byte item in value)
+            aggregate |= item;
+        return aggregate == 0;
+    }
 }

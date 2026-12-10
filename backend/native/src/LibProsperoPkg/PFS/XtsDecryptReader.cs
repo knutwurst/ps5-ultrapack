@@ -1,174 +1,190 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+//
+// PFS image structures, builder and reader primitives.
+#nullable disable
+using LibProsperoPkg.Util;
 using System;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
-using LibProsperoPkg.Util;
 
 namespace LibProsperoPkg.PFS;
 
-public class XtsDecryptReader : IMemoryReader, IDisposable
+/// <summary>
+/// Provides XTS decryption on an IMemoryReader
+/// </summary>
+public class XtsDecryptReader : IMemoryReader
 {
-	public sealed class Ctx : IDisposable
-	{
-		public SymmetricAlgorithm cipher;
+    private byte[] dataKey;
+    private byte[] tweakKey;
+    /// <summary>
+    /// Size of each XEX sector
+    /// </summary>
+    private uint sectorSize;
+    /// <summary>
+    /// Sector at and after which the encryption is active
+    /// </summary>
+    private uint cryptStartSector;
+    private IMemoryReader reader;
+    private static byte[] zeroes = new byte[16];
 
-		public SymmetricAlgorithm tweakCipher;
+    /// <summary>
+    /// Creates an AES-XTS-128 stream.
+    /// Reads will decrypt data.
+    /// </summary>
+    public XtsDecryptReader(
+      IMemoryReader r,
+      byte[] dataKey,
+      byte[] tweakKey, uint startSector = 16, uint sectorSize = 0x1000)
+    {
+        cryptStartSector = startSector;
+        this.sectorSize = sectorSize;
+        this.dataKey = dataKey;
+        this.tweakKey = tweakKey;
+        reader = r;
+    }
 
-		public ICryptoTransform decryptor;
+    public static unsafe void DecryptSector(
+      Ctx context,
+      byte[] sector,
+      ulong sectorNum)
+    {
+        byte[] tweak = context.tweak,
+          encryptedTweak = context.encryptedTweak,
+          xor = context.xor;
 
-		public ICryptoTransform tweakEncryptor;
+        // Reset tweak to sector number.
+        BinaryPrimitives.WriteUInt64LittleEndian(tweak, sectorNum);
+        Buffer.BlockCopy(zeroes, 0, tweak, 8, 8);
+        {
+            ICryptoTransform tweakEncryptor = context.tweakEncryptor;
+            ICryptoTransform decryptor = context.decryptor;
+            tweakEncryptor.TransformBlock(tweak, 0, 16, encryptedTweak, 0);
+            for (int plaintextOffset = 0; plaintextOffset < sector.Length; plaintextOffset += 16)
+            {
+                fixed (byte* xor_ = xor)
+                fixed (byte* encryptedTweak_ = encryptedTweak)
+                fixed (byte* sector_ = &sector[plaintextOffset])
+                {
+                    *((ulong*)xor_) = *((ulong*)sector_) ^ *((ulong*)encryptedTweak_);
+                    *((ulong*)xor_ + 1) = *((ulong*)sector_ + 1) ^ *((ulong*)encryptedTweak_ + 1);
+                }
+                decryptor.TransformBlock(xor, 0, 16, xor, 0);
+                fixed (byte* xor_ = xor)
+                fixed (byte* encryptedTweak_ = encryptedTweak)
+                fixed (byte* sector_ = &sector[plaintextOffset])
+                {
+                    *((ulong*)sector_) = *((ulong*)xor_) ^ *((ulong*)encryptedTweak_);
+                    *((ulong*)sector_ + 1) = *((ulong*)xor_ + 1) ^ *((ulong*)encryptedTweak_ + 1);
+                }
+                // GF-Multiply Tweak
+                int feedback = 0;
+                for (int k = 0; k < 16; k++)
+                {
+                    byte tmp = encryptedTweak[k];
+                    encryptedTweak[k] = (byte)(2 * encryptedTweak[k] | feedback);
+                    feedback = (tmp & 0x80) >> 7;
+                }
+                if (feedback != 0)
+                    encryptedTweak[0] ^= 0x87;
+            }
+        }
+    }
 
-		public byte[] tweak;
+    public sealed class Ctx : IDisposable
+    {
+        public SymmetricAlgorithm cipher;
+        public SymmetricAlgorithm tweakCipher;
+        public ICryptoTransform decryptor;
+        public ICryptoTransform tweakEncryptor;
+        public byte[] tweak;
+        public byte[] xor;
+        public byte[] encryptedTweak;
 
-		public byte[] xor;
+        public void Dispose()
+        {
+            decryptor?.Dispose();
+            tweakEncryptor?.Dispose();
+            cipher?.Dispose();
+            tweakCipher?.Dispose();
+        }
+    }
 
-		public byte[] encryptedTweak;
+    /// <summary>
+    /// Precondition: activeSector is set
+    /// Postconditions:
+    /// - sectorOffset is reset to 0
+    /// - sectorBuf[] is filled with decrypted sector
+    /// - position is updated
+    /// </summary>
+    private void ReadSectorBuffer(Ctx ctx, int currentSector, byte[] sectorBuf)
+    {
+        reader.Read(currentSector * sectorSize, sectorBuf, 0, (int)sectorSize);
+        if (currentSector >= cryptStartSector)
+            DecryptSector(ctx, sectorBuf, (ulong)currentSector);
+    }
 
-		public void Dispose()
-		{
-			decryptor?.Dispose();
-			tweakEncryptor?.Dispose();
-			cipher?.Dispose();
-			tweakCipher?.Dispose();
-		}
-	}
+    private Ctx MakeCtx()
+    {
+        var cipher = CreateEcbAes(dataKey);
+        var tweakCipher = CreateEcbAes(tweakKey);
+        return new Ctx
+        {
+            cipher = cipher,
+            tweakCipher = tweakCipher,
+            decryptor = cipher.CreateDecryptor(),
+            tweakEncryptor = tweakCipher.CreateEncryptor(),
+            xor = new byte[16],
+            encryptedTweak = new byte[16],
+            tweak = new byte[16]
+        };
+    }
 
-	private byte[] dataKey;
+    /// <summary>
+    /// Creates a single-block AES-128-ECB engine (no padding) used as the primitive for
+    /// the manual XTS transform. Uses the modern <see cref="Aes.Create()"/> factory.
+    /// </summary>
+    private static Aes CreateEcbAes(byte[] key)
+    {
+        var aes = Aes.Create();
+        aes.Mode = CipherMode.ECB;
+        aes.KeySize = 128;
+        aes.Key = key;
+        aes.Padding = PaddingMode.None;
+        aes.BlockSize = 128;
+        return aes;
+    }
 
-	private byte[] tweakKey;
+    public void Read(long position, byte[] buffer, int offset, int count)
+    {
+        if (count <= 0)
+            return;
+        using var ctx = MakeCtx();
+        var sectorBuf = new byte[sectorSize];
+        var currentSector = (int)(position / sectorSize);
+        var offsetIntoSector = (int)(position - (sectorSize * currentSector));
+        ReadSectorBuffer(ctx, currentSector, sectorBuf);
+        int totalRead = 0;
+        while (count > 0)
+        {
+            if (offsetIntoSector >= sectorSize)
+            {
+                currentSector++;
+                ReadSectorBuffer(ctx, currentSector, sectorBuf);
+                offsetIntoSector = 0;
+            }
+            int bufferedRead = Math.Min((int)sectorSize - offsetIntoSector, count);
+            Buffer.BlockCopy(sectorBuf, offsetIntoSector, buffer, offset, bufferedRead);
+            count -= bufferedRead;
+            offset += bufferedRead;
+            totalRead += bufferedRead;
+            offsetIntoSector += bufferedRead;
+            position += bufferedRead;
+        }
+    }
 
-	private uint sectorSize;
-
-	private uint cryptStartSector;
-
-	private IMemoryReader reader;
-
-	private static byte[] zeroes = new byte[16];
-
-	public XtsDecryptReader(IMemoryReader r, byte[] dataKey, byte[] tweakKey, uint startSector = 16u, uint sectorSize = 4096u)
-	{
-		cryptStartSector = startSector;
-		this.sectorSize = sectorSize;
-		this.dataKey = dataKey;
-		this.tweakKey = tweakKey;
-		reader = r;
-	}
-
-	public unsafe static void DecryptSector(Ctx context, byte[] sector, ulong sectorNum)
-	{
-		byte[] tweak = context.tweak;
-		byte[] encryptedTweak = context.encryptedTweak;
-		byte[] xor = context.xor;
-		BinaryPrimitives.WriteUInt64LittleEndian(tweak, sectorNum);
-		Buffer.BlockCopy(zeroes, 0, tweak, 8, 8);
-		ICryptoTransform tweakEncryptor = context.tweakEncryptor;
-		ICryptoTransform decryptor = context.decryptor;
-		tweakEncryptor.TransformBlock(tweak, 0, 16, encryptedTweak, 0);
-		for (int i = 0; i < sector.Length; i += 16)
-		{
-			fixed (byte* ptr = xor)
-			{
-				fixed (byte* ptr2 = encryptedTweak)
-				{
-					fixed (byte* ptr3 = &sector[i])
-					{
-						*(long*)ptr = *(long*)ptr3 ^ *(long*)ptr2;
-						((long*)ptr)[1] = ((long*)ptr3)[1] ^ ((long*)ptr2)[1];
-					}
-				}
-			}
-			decryptor.TransformBlock(xor, 0, 16, xor, 0);
-			fixed (byte* ptr4 = xor)
-			{
-				fixed (byte* ptr5 = encryptedTweak)
-				{
-					fixed (byte* ptr6 = &sector[i])
-					{
-						*(long*)ptr6 = *(long*)ptr4 ^ *(long*)ptr5;
-						((long*)ptr6)[1] = ((long*)ptr4)[1] ^ ((long*)ptr5)[1];
-					}
-				}
-			}
-			int num = 0;
-			for (int j = 0; j < 16; j++)
-			{
-				byte b = encryptedTweak[j];
-				encryptedTweak[j] = (byte)((2 * encryptedTweak[j]) | num);
-				num = (b & 0x80) >> 7;
-			}
-			if (num != 0)
-			{
-				encryptedTweak[0] ^= 135;
-			}
-		}
-	}
-
-	private void ReadSectorBuffer(Ctx ctx, int currentSector, byte[] sectorBuf)
-	{
-		reader.Read(currentSector * sectorSize, sectorBuf, 0, (int)sectorSize);
-		if (currentSector >= cryptStartSector)
-		{
-			DecryptSector(ctx, sectorBuf, (ulong)currentSector);
-		}
-	}
-
-	private Ctx MakeCtx()
-	{
-		Aes aes = CreateEcbAes(dataKey);
-		Aes aes2 = CreateEcbAes(tweakKey);
-		return new Ctx
-		{
-			cipher = aes,
-			tweakCipher = aes2,
-			decryptor = aes.CreateDecryptor(),
-			tweakEncryptor = aes2.CreateEncryptor(),
-			xor = new byte[16],
-			encryptedTweak = new byte[16],
-			tweak = new byte[16]
-		};
-	}
-
-	private static Aes CreateEcbAes(byte[] key)
-	{
-		Aes aes = Aes.Create();
-		aes.Mode = CipherMode.ECB;
-		aes.KeySize = 128;
-		aes.Key = key;
-		aes.Padding = PaddingMode.None;
-		aes.BlockSize = 128;
-		return aes;
-	}
-
-	public void Read(long position, byte[] buffer, int offset, int count)
-	{
-		if (count <= 0)
-		{
-			return;
-		}
-		using Ctx ctx = MakeCtx();
-		byte[] array = new byte[sectorSize];
-		int num = (int)(position / sectorSize);
-		int num2 = (int)(position - sectorSize * num);
-		ReadSectorBuffer(ctx, num, array);
-		int num3 = 0;
-		while (count > 0)
-		{
-			if (num2 >= sectorSize)
-			{
-				num++;
-				ReadSectorBuffer(ctx, num, array);
-				num2 = 0;
-			}
-			int num4 = Math.Min((int)sectorSize - num2, count);
-			Buffer.BlockCopy(array, num2, buffer, offset, num4);
-			count -= num4;
-			offset += num4;
-			num3 += num4;
-			num2 += num4;
-			position += num4;
-		}
-	}
-
-	public void Dispose()
-	{
-	}
+    public void Dispose()
+    {
+        // We don't own the IMemoryReader, so do nothing.
+    }
 }

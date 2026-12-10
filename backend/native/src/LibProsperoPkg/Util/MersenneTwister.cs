@@ -1,117 +1,94 @@
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+//
+// Shared utility primitives: crypto, binary IO and stream helpers.
+#nullable disable
 using System;
 
 namespace LibProsperoPkg.Util;
 
+/// <summary>
+/// Mersenne Twister PRNG
+/// </summary>
 public class MersenneTwister
 {
-	public const int N = 624;
+    public const int N = 624;
+    const uint M = 397;
+    const uint DefaultSeed = 0x12BD6AA;
+    const uint MatrixA = 0x9908b0df;
+    const uint UpperMask = 0x80000000;
+    const uint LowerMask = 0x7fffffff;
+    const uint Constant1 = 0x6C078965;
+    const uint Constant2 = 0x19660D;
+    const uint Constant3 = 0x5D588B65;
+    const uint Constant4 = 0x9d2c5680;
+    const uint Constant5 = 0xefc60000;
 
-	private const uint M = 397u;
+    public uint[] mt = new uint[N];
+    uint Mask(int val) => ~((~0u) << val);
+    uint TwoToThe(int val) => 1u << val;
 
-	private const uint DefaultSeed = 19650218u;
+    public MersenneTwister(uint seed = DefaultSeed)
+    {
+        mt[0] = seed;
+        for (mti = 1; mti < N; mti++)
+        {
+            mt[mti] = mti + Constant1 * (mt[mti - 1] ^ (mt[mti - 1] >> 30));
+        }
+    }
 
-	private const uint MatrixA = 2567483615u;
+    public MersenneTwister(uint[] seed) : this(DefaultSeed)
+    {
+        uint stateIdx = 1, seedIdx = 0;
+        for (int length = Math.Max(N, seed.Length); length > 0; length--)
+        {
+            mt[stateIdx] = (mt[stateIdx] ^ ((mt[stateIdx - 1] ^ (mt[stateIdx - 1] >> 30)) * Constant2)) + seed[seedIdx] + seedIdx;
+            stateIdx++;
+            seedIdx++;
+            if (stateIdx >= N) { mt[0] = mt[N - 1]; stateIdx = 1; }
+            if (seedIdx >= seed.Length) seedIdx = 0;
+        }
+        for (int length = 0; length < N - 1; length++)
+        {
+            mt[stateIdx] = (mt[stateIdx] ^ ((mt[stateIdx - 1] ^ (mt[stateIdx - 1] >> 30)) * Constant3)) - stateIdx;
+            stateIdx++;
+            if (stateIdx >= N) { mt[0] = mt[N - 1]; stateIdx = 1; }
+        }
+        mt[0] = (1u << 31); /* MSB is 1; assuring non-zero initial array */
+    }
 
-	private const uint UpperMask = 2147483648u;
+    uint mti = 0;
+    public uint Int32()
+    {
+        var mag01 = new uint[] { 0, MatrixA };
+        uint y;
+        if (mti >= N)
+        {
+            /* generate N words all at once */
+            uint kk;
+            for (kk = 0; kk < N - M; kk++)
+            {
+                y = (mt[kk] & UpperMask) | (mt[kk + 1] & LowerMask);
+                mt[kk] = mt[kk + M] ^ ((y >> 1) & Mask(31)) ^ mag01[y & 1];
+            }
+            for (; kk < N - 1; kk++)
+            {
+                y = (mt[kk] & UpperMask) | (mt[kk + 1] & LowerMask);
+                mt[kk] = mt[kk + M - N] ^ ((y >> 1) & Mask(31)) ^ mag01[y & 1];
+            }
+            y = (mt[N - 1] & UpperMask) | (mt[0] & LowerMask);
+            mt[N - 1] = mt[M - 1] ^ ((y >> 1) & Mask(31)) ^ mag01[y & 1];
+            mti = 0;
+        }
 
-	private const uint LowerMask = 2147483647u;
+        y = mt[mti++];
+        /* Tempering */
+        y ^= (y >> 11) & Mask(21);
+        y ^= (y << 7) & Constant4;
+        y ^= (y << 15) & Constant5;
+        y ^= (y >> 18) & Mask(14);
+        return y;
+    }
 
-	private const uint Constant1 = 1812433253u;
-
-	private const uint Constant2 = 1664525u;
-
-	private const uint Constant3 = 1566083941u;
-
-	private const uint Constant4 = 2636928640u;
-
-	private const uint Constant5 = 4022730752u;
-
-	public uint[] mt = new uint[624];
-
-	private uint mti;
-
-	private uint Mask(int val)
-	{
-		return (uint)(~(-1 << val));
-	}
-
-	private uint TwoToThe(int val)
-	{
-		return (uint)(1 << val);
-	}
-
-	public MersenneTwister(uint seed = 19650218u)
-	{
-		mt[0] = seed;
-		for (mti = 1u; mti < 624; mti++)
-		{
-			mt[mti] = mti + 1812433253 * (mt[mti - 1] ^ (mt[mti - 1] >> 30));
-		}
-	}
-
-	public MersenneTwister(uint[] seed)
-		: this()
-	{
-		uint num = 1u;
-		uint num2 = 0u;
-		for (int num3 = Math.Max(624, seed.Length); num3 > 0; num3--)
-		{
-			mt[num] = (mt[num] ^ ((mt[num - 1] ^ (mt[num - 1] >> 30)) * 1664525)) + seed[num2] + num2;
-			num++;
-			num2++;
-			if (num >= 624)
-			{
-				mt[0] = mt[623];
-				num = 1u;
-			}
-			if (num2 >= seed.Length)
-			{
-				num2 = 0u;
-			}
-		}
-		for (int i = 0; i < 623; i++)
-		{
-			mt[num] = (mt[num] ^ ((mt[num - 1] ^ (mt[num - 1] >> 30)) * 1566083941)) - num;
-			num++;
-			if (num >= 624)
-			{
-				mt[0] = mt[623];
-				num = 1u;
-			}
-		}
-		mt[0] = 2147483648u;
-	}
-
-	public uint Int32()
-	{
-		uint[] array = new uint[2] { 0u, 2567483615u };
-		uint num2;
-		if (mti >= 624)
-		{
-			uint num;
-			for (num = 0u; num < 227; num++)
-			{
-				num2 = (mt[num] & 0x80000000u) | (mt[num + 1] & 0x7FFFFFFF);
-				mt[num] = mt[num + 397] ^ ((num2 >> 1) & Mask(31)) ^ array[num2 & 1];
-			}
-			for (; num < 623; num++)
-			{
-				num2 = (mt[num] & 0x80000000u) | (mt[num + 1] & 0x7FFFFFFF);
-				mt[num] = mt[num + 397 - 624] ^ ((num2 >> 1) & Mask(31)) ^ array[num2 & 1];
-			}
-			num2 = (mt[623] & 0x80000000u) | (mt[0] & 0x7FFFFFFF);
-			mt[623] = mt[396] ^ ((num2 >> 1) & Mask(31)) ^ array[num2 & 1];
-			mti = 0u;
-		}
-		num2 = mt[mti++];
-		num2 ^= (num2 >> 11) & Mask(21);
-		num2 ^= (num2 << 7) & 0x9D2C5680u;
-		num2 ^= (num2 << 15) & 0xEFC60000u;
-		return num2 ^ ((num2 >> 18) & Mask(14));
-	}
-
-	public uint Int31()
-	{
-		return Int32() & Mask(31);
-	}
+    public uint Int31() => Int32() & Mask(31);
 }

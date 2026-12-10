@@ -1,39 +1,58 @@
-using System.IO;
+// LibProsperoPkg - A library for building and inspecting PS5 packages.
+// Copyright (C) 2026 SvenGDK
+//
+// PFS image structures, builder and reader primitives.
+#nullable disable
 using LibProsperoPkg.Util;
+using System.IO;
 
 namespace LibProsperoPkg.PFS;
 
-internal class PFSCWriter
+/// <summary>
+/// Writes a PFSC header to to a stream. Doesn't actually do compression or anything interesting.
+/// </summary>
+class PFSCWriter
 {
-	private const int BlockSize = 65536;
+    const int BlockSize = 0x10000;
+    /*
+     * PFSC Header
+     * NUM_BLOCKS = CEIL(size / BLOCK_SZ)
+     * 0x000 : PFSC Magic (4 bytes)
+     * 0x004 : Unknown (8 bytes)
+     * 0x00C : Block Size (4 bytes)
+     * 0x010 : Block Size (8 bytes)
+     * 0x018 : Block offsets pointer (4 bytes)
+     * 0x020 : Data start (8 bytes)
+     * 0x028 : Data length (8 bytes)
+     * 0x400 : Blocks (8 bytes * NUM_BLOCKS)
+     * 0x10000 : Data (variable)
+     */
+    private long num_blocks;
+    public PFSCWriter(long size)
+    {
+        num_blocks = (size + BlockSize - 1) / BlockSize;
+        var pointer_table_size = 8 + num_blocks * 8;
+        var additional_pointer_blocks = ((pointer_table_size - 0xFC00) + 0xFFFF) / 0x10000;
+        HeaderSize = 0x10000 + (additional_pointer_blocks > 0 ? BlockSize * additional_pointer_blocks : 0);
+    }
 
-	private long num_blocks;
-
-	public readonly long HeaderSize;
-
-	public PFSCWriter(long size)
-	{
-		num_blocks = (size + 65536 - 1) / 65536;
-		long num = (8 + num_blocks * 8 - 64512 + 65535) / 65536;
-		HeaderSize = 65536 + ((num > 0) ? (65536 * num) : 0);
-	}
-
-	public void WritePFSCHeader(Stream s)
-	{
-		long position = s.Position;
-		s.WriteInt32BE(1346786115);
-		s.WriteLE(0);
-		s.WriteLE(6);
-		s.WriteLE(65536);
-		s.WriteLE(65536L);
-		s.WriteLE(1024L);
-		s.WriteLE(HeaderSize);
-		s.WriteLE(num_blocks * 65536);
-		s.Position = position + 1024;
-		for (long num = 0L; num <= num_blocks; num++)
-		{
-			s.WriteLE(HeaderSize + num * 65536);
-		}
-		s.Position = position + HeaderSize;
-	}
+    public readonly long HeaderSize;
+    public void WritePFSCHeader(Stream s)
+    {
+        var start = s.Position;
+        s.WriteInt32BE(0x50465343); // 'PFSC'
+        s.WriteLE(0);
+        s.WriteLE(6);
+        s.WriteLE(BlockSize);
+        s.WriteLE((long)BlockSize);
+        s.WriteLE(0x400L);
+        s.WriteLE(HeaderSize);
+        s.WriteLE(num_blocks * BlockSize);
+        s.Position = start + 0x400L;
+        for (long i = 0; i <= num_blocks; i++)
+        {
+            s.WriteLE(HeaderSize + (i * BlockSize));
+        }
+        s.Position = start + HeaderSize;
+    }
 }
