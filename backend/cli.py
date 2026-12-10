@@ -1366,6 +1366,7 @@ def _proc_bytes_written(pid: int) -> int | None:
 def _meter_process(proc, total: int, label, interval: float = 1.0) -> None:
     import time as _time
     started = _time.monotonic()
+    misses = 0
     while True:
         try:
             proc.wait(timeout=interval)
@@ -1373,8 +1374,15 @@ def _meter_process(proc, total: int, label, interval: float = 1.0) -> None:
         except subprocess.TimeoutExpired:
             pass
         done = _proc_bytes_written(proc.pid)
-        if done is None or not total:
+        if not total:
             return
+        if done is None:
+            # a busy system can miss one read; give up only when the counter stays unreadable
+            misses += 1
+            if misses >= 3:
+                return
+            continue
+        misses = 0
         if done * 100 >= total:
             # leading CR ends the tool's unterminated bar line, else the GUI reads its 0%
             print("\r" + _progress_line(done, total, _time.monotonic() - started, label), flush=True)

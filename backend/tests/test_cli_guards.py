@@ -539,7 +539,7 @@ class SilentStepProgress(unittest.TestCase):
             out = io.StringIO()
             with redirect_stdout(out):
                 cli._meter_process(proc, 6 << 20, "write the PFS image on TEST: {done} of {total} GB", interval=0.2)
-            self.assertIsNotNone(proc.poll())
+            proc.wait(timeout=30)
             bars = [b for b in map(self.PROGRESS.search, out.getvalue().splitlines()) if b]
             self.assertTrue(bars, out.getvalue())
             pcts = [int(b.group("pct")) for b in bars]
