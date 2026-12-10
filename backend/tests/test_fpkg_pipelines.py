@@ -1479,6 +1479,25 @@ def test_cut_package_refused(r: Runner):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def test_empty_folders_extracted(r: Runner):
+    src = r.work / "emptydirs_src"; out = r.work / "emptydirs_out"; x = r.work / "emptydirs_x"
+    for d in (src, out, x):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    for d in ("data/empty_dir", "data/nested/empty_too"):
+        (src / d).mkdir(parents=True)
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099", "--mode", "kraken", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        rc2, _ = r.run_tool(["extract-inner", str(pkg), str(x)]) if pkg else (1, "")
+        r.check("emptydirs.extract", rc == 0 and rc2 == 0 and (x / "data" / "empty_dir").is_dir()
+                and (x / "data" / "nested" / "empty_too").is_dir(), "a full extract recreates empty folders", log[-200:])
+    finally:
+        for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_unreal_tiny_chunks(r: Runner):
     # small files of several chunks inside one 64 KiB block: the 64 KiB rounding gives every such chunk change a
     # range that lies inside its neighbours; the build's own check and Verify PKGs must accept that layout
@@ -2785,6 +2804,7 @@ def main():
         ("non-ASCII names round trip",      test_non_ascii_names),
         ("damaged blocks refused",          test_damaged_blocks_refused),
         ("cut packages refused",            test_cut_package_refused),
+        ("empty folders extracted",         test_empty_folders_extracted),
         ("unreal tiny chunks",              test_unreal_tiny_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),

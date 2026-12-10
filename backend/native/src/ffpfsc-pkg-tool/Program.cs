@@ -285,6 +285,12 @@ internal static partial class Program
         var files = inner
             ? ProsperoPackageArchive.ExtractInnerFiles(pkg, outDir, passcode, decompressFiles: decompress)
             : ProsperoPackageArchive.ExtractOuterFiles(pkg, outDir, passcode, decompress: decompress);
+        if (inner)
+        {
+            using var img = new InnerImage(pkg, passcode, verifyBlocks: false);
+            foreach (var dir in img.AllDirs())
+                Directory.CreateDirectory(SafeTarget(outDir, img.RelativePath(dir)));
+        }
 
         // param.json, icon0, playgo-*.dat live in the CNT, not the PFS; no merge, no game: fail
         int mergedCount = 0;
