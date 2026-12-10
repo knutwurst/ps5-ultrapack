@@ -124,7 +124,7 @@ python3 backend/cli.py <game folder> <out>/Game.exfat --to exfat --lz4 [--lz4-pr
 
 ## Building `.pkg` files
 
-The app builds PS5 debug fake packages natively, without Wine or Sony's DLL. It builds on drakmor's LibProsperoPkg, heavily patched (eleven patches), inside a .NET tool that ships with the app. Where the library deviates from how official packages are built, the tool does it itself: it writes the PlayGo tables with up to 1000 chunks, every file in its own chunk and 16-bit chunk ids, and it checks every package against the rules of the format.
+The app builds PS5 debug fake packages natively, without Wine or Sony's DLL. It builds on SvenGDK's LibProsperoPkg, in the form of drakmor's fork and heavily patched (eleven patches), inside a .NET tool that ships with the app. Where the library deviates from how official packages are built, the tool does it itself: it writes the PlayGo tables with up to 1000 chunks, every file in its own chunk and 16-bit chunk ids, and it checks every package against the rules of the format.
 
 I've tested this on a retail PS5 on firmware 11.60 with kstuff-lite: both homebrew and a retail game built this way install and launch, and the game keeps its saves. Which firmware a package runs on depends on the jailbreak, not on the builder.
 
@@ -277,7 +277,8 @@ This isn't a fork, but it builds on a lot of other people's work. Thanks to:
 
 - [Bizkut](https://github.com/bizkut/ps5-ffpfs-cli) for ps5-ffpfs-cli. `backend/cli.py` started out as its backend wrapper.
 - [PSBrew](https://github.com/PSBrew/MkPFS) for MkPFS, which does the PFS images and compression (bundled, 1.0.0).
-- [drakmor](https://github.com/drakmor/LibProsperoPkg) for LibProsperoPkg 1.2.0, used for building and reading `.pkg` files. My tool around it, its PlayGo writer and the patches are in `backend/native/src/ffpfsc-pkg-tool/`.
+- [SvenGDK](https://github.com/SvenGDK/LibProsperoPKG) for LibProsperoPkg, used for building and reading `.pkg` files, and [drakmor](https://github.com/drakmor/LibProsperoPkg) for the fork (1.2.0) that UltraPack patches. My tool around it, its PlayGo writer and the patches are in `backend/native/src/ffpfsc-pkg-tool/`.
+- [maxton](https://github.com/maxton/LibOrbisPkg) for LibOrbisPkg, which reads and edits PS4 packages here and on which parts of LibProsperoPkg are built.
 - The ps5-payload-dev / flatz lineage for `make_fself` (BSD-3).
 - RARLAB for [UnRAR](https://www.rarlab.com/), vendored as C++ source for the RAR module.
 - The authors of ShadowMountPlus and MicroMount, which load the `.ffpfsc` containers.
