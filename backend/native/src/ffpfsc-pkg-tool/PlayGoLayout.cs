@@ -78,8 +78,6 @@ static class PlayGoLayout
             throw new InvalidOperationException("the library's playgo-chunk.dat is not readable");
         var files = inner.Nodes.Where(n => !n.IsDirectory && n.ParentInode >= 0)
                                .Select(n => (afid: n.Afid, path: n.FullPath.TrimStart('/'), size: n.Size)).ToList();
-        // the chunk count comes from files with data; an empty file past it goes to chunk 0, so no chunk exists
-        // only for empty files (the console counts such a chunk as installed)
         var fileChunk = files.ToDictionary(f => f.afid, f => assign(f.path));
         int need = files.Where(f => f.size > 0).Select(f => fileChunk[f.afid]).DefaultIfEmpty(0).Max() + 1;
         if (need > chunks && explicitCount)
@@ -290,7 +288,6 @@ static class PlayGoLayout
             for (int i = 1; i < hashed.Length && dup < 0; i++) if (hashed[i].h == hashed[i - 1].h) dup = i;
             e = hashed.Select(x => (x.h, x.chunk)).ToArray();
             if (dup < 0) break;
-            // paths equal under the hash's case rule collide for every seed and key
             if (string.Equals(UpperAscii(hashed[dup].path), UpperAscii(hashed[dup - 1].path), StringComparison.Ordinal) || seeds > 4)
                 throw new InvalidDataException($"PlayGo path hashes of '{hashed[dup - 1].path}' and '{hashed[dup].path}' keep colliding");
             key++;
@@ -317,7 +314,6 @@ static class PlayGoLayout
         return (ht, fi);
     }
 
-    // the PlayGo path hash uppercases a..z and nothing else
     public static string UpperAscii(string s)
     {
         var c = s.ToCharArray();

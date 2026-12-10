@@ -82,8 +82,6 @@ static class UeChunkMap
         return new Result(Math.Min(best, 1000), why, maps) { Rules = rules };
     }
 
-    // one engine config in order: only the PS5 target settings count; ; and # start a comment;
-    // + and . add a mapping, - removes the same one, ! clears the list
     internal static void ApplyIni(string text, string name, List<(string Pattern, int Chunk)> rules, List<string> maps)
     {
         bool inSection = false;
@@ -124,7 +122,6 @@ static class UeChunkMap
 
     const int MaxChunks = 1000;
 
-    // a config or pak name the format cannot express; never swallowed like an unreadable pak
     public sealed class UeConfigException(string message) : Exception(message);
 
     static int ChunkOfName(string rel, string digits)
@@ -186,7 +183,6 @@ static class UeChunkMap
                     wanted.Add((full, eo));
             }
         }
-        // the engine reads its config layers in order: engine base, engine platform, game default, game platform
         foreach (var (name, eo) in wanted.OrderBy(w => ConfigLayer(w.name)).ThenBy(w => w.name, StringComparer.OrdinalIgnoreCase))
         {
             var text = ReadEntry(read, enc, eo, names);

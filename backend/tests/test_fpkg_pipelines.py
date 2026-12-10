@@ -1236,8 +1236,6 @@ def test_unreal_chunk_rules(r: Runner):
 
 
 def test_unreal_config_syntax(r: Runner):
-    # the engine config as the engine reads it: ; and # comment lines, -CustomChunkMapping removes a line,
-    # !CustomChunkMapping clears the list, other sections do not count
     ini = ("[/Script/Engine.Engine]\n"
            '+CustomChunkMapping=(Pattern="game/content/paks/pakchunk1-ps5.pak",ChunkId=40,Type=Main)\n'
            "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
@@ -1266,12 +1264,10 @@ def test_unreal_config_syntax(r: Runner):
 
 
 def _ue_game(r: Runner, name: str, ini: str, paks: dict, extra_inis: dict | None = None) -> Path:
-    """the homebrew sample plus an Unreal-style pak set: paks maps file name -> size (0 = an empty file)"""
     src = r.work / name
     shutil.rmtree(src, ignore_errors=True)
     shutil.copytree(fetch_hbt(r.work / "hbt"), src)
     d = src / "game" / "content" / "paks"; d.mkdir(parents=True)
-    # the platform config first, so a reader that keeps the pak's order applies the default one last
     inis = {"Game/Platforms/PS5/Config/PS5Engine.ini": ini.encode(), **(extra_inis or {})}
     make_ue_pak(d / "pakchunk0-ps5.pak", {**inis, "Game/Content/data.bin": os.urandom(70000)})
     for fn, size in paks.items():
@@ -1294,7 +1290,6 @@ def test_unreal_layout_guards(r: Runner):
     import ps5_repair as _pr
     made = []
     try:
-        # empty paks never reach a package with a chunk mapping, and no chunk exists for them alone
         src = _ue_game(r, "ue_empty", sec + rule("pakchunk0-ps5.pak", 0),
                        {"pakchunk2-ps5.pak": 0, "pakchunk2-ps5.ucas": 0, "pakchunk2-ps5.utoc": 0})
         made.append(src)
@@ -1308,12 +1303,10 @@ def test_unreal_layout_guards(r: Runner):
         n = struct.unpack_from("<H", dat, 0x0A)[0] if len(dat) > 0x10 else 0
         r.check("ue.guard.empty-paks", rc == 0 and "left out 3 empty pak file(s)" in log and n == 1,
                 "3 empty pak files left out, 1 chunk from the files with data", f"rc={rc} chunks={n} {log[-300:]}")
-        # an explicit chunk count is never raised: too few for the mapping is refused before any image work
         src = _ue_game(r, "ue_explicit", sec + rule("pakchunk1-ps5.pak", 5), {"pakchunk1-ps5.pak": 400}); made.append(src)
         rc, log, out = _ue_build(r, src, "--playgo-layout", "official", "--playgo-chunks", "3"); made.append(out)
         r.check("ue.guard.explicit-count", rc != 0 and "--playgo-chunks 3 is too few" in log and "[inner]" not in log
                 and not any(out.glob("*.pkg")), "refused before the image", log[-300:])
-        # a chunk id the format cannot hold, in a mapping or a pak name, stops the build before the image
         src = _ue_game(r, "ue_big", sec + rule("pakchunk1-ps5.pak", 1000), {"pakchunk1-ps5.pak": 400}); made.append(src)
         rc, log, out = _ue_build(r, src); made.append(out)
         r.check("ue.guard.chunk-1000", rc != 0 and "the format allows 0..999" in log and "[inner]" not in log,
@@ -1323,14 +1316,12 @@ def test_unreal_layout_guards(r: Runner):
         rc, log, out = _ue_build(r, src); made.append(out)
         r.check("ue.guard.huge-pak-name", rc != 0 and "the format allows 0..999" in log and "[inner]" not in log
                 and "OverflowException" not in log, "an overflowing pak number refused early", log[-300:])
-        # the platform config overrides the default one whatever order the pak lists them in
         src = _ue_game(r, "ue_layers", sec + rule("pakchunk1-ps5.pak", 1), {"pakchunk1-ps5.pak": 400},
                        extra_inis={"Game/Config/DefaultEngine.ini": (sec + rule("pakchunk1-ps5.pak", 7)).encode()}); made.append(src)
         rc, out_txt = r.run_tool(["ue-chunks", str(src)])
         got = {a["path"]: a["chunk"] for a in json.loads(out_txt).get("assign", [])} if rc == 0 else {}
         r.check("ue.guard.config-layers", got.get("game/content/paks/pakchunk1-ps5.pak") == 1,
                 "game platform config after game default", out_txt[:300])
-        # a package of our own official layout, unpacked and packed again, gets the official layout again
         src = _ue_game(r, "ue_repack", sec + rule("pakchunk1-ps5.pak", 1) + rule("pakchunk2-ps5.pak", 2),
                        {"pakchunk1-ps5.pak": 400, "pakchunk2-ps5.pak": 400}); made.append(src)
         rc, log, out = _ue_build(r, src); made.append(out)
@@ -1346,7 +1337,6 @@ def test_unreal_layout_guards(r: Runner):
 
 
 def test_unpackable_names(r: Runner):
-    # names a package cannot hold are refused before any image work
     made = []
     try:
         src = r.work / "names_case"; shutil.rmtree(src, ignore_errors=True)
@@ -1373,8 +1363,6 @@ def test_unpackable_names(r: Runner):
 
 
 def test_non_ascii_names(r: Runner):
-    # file and folder names are UTF-8 in the package: NFC, NFD, CJK and emoji come back byte for byte, and two
-    # names that differ only outside ASCII stay two files
     import unicodedata
     names = {"data/café.txt": b"nfc", unicodedata.normalize("NFD", "data/thé.txt"): b"nfd",
              "data/ä.txt": b"A", "data/ö.txt": b"O", "data/日本/語.bin": os.urandom(70000),
@@ -1394,7 +1382,6 @@ def test_non_ascii_names(r: Runner):
             return
         rc, lst = r.run_tool(["list-inner", str(pkg)])
         listed = {e["path"] for e in json.loads(lst).get("entries", [])} if rc == 0 else set()
-        # the file system of the work folder may store NFD for NFC (APFS keeps what it was given)
         want = {os.fsdecode(os.fsencode(str((src / rel).relative_to(src)))).replace(os.sep, "/") for rel in names}
         r.check("names.utf8.listed", want <= listed, "every name listed as written", f"missing {sorted(want - listed)}")
         rc, _ = r.run_tool(["extract-inner", str(pkg), str(x)])
@@ -1406,8 +1393,6 @@ def test_non_ascii_names(r: Runner):
 
 
 def test_damaged_blocks_refused(r: Runner):
-    # a flipped bit in a data block: every read path checks the block against imagedigs.dat and stops, so a
-    # damaged package can neither be unpacked silently nor rebuilt into a clean-looking new one
     src = r.work / "damage_src"; out = r.work / "damage_out"
     for d in (src, out):
         shutil.rmtree(d, ignore_errors=True)
@@ -1435,7 +1420,6 @@ def test_damaged_blocks_refused(r: Runner):
         x2 = r.work / "damage_x2"; made.append(x2)
         rc, log = r.run_tool(["extract-inner", str(bad), str(x2), "--members", str(mf)])
         r.check("damage.extract-members", rc != 0 and msg in log, "extracting the file stops", log[-300:])
-        # a damaged CNT entry (sce_sys/icon0.dds) is refused too, naming the entry
         rc, info = r.run_tool(["inspect", str(pkg), "--json"])
         doc = json.loads(info) if rc == 0 else {}
         cnt = doc.get("fih", {}).get("embedded_cnt_off", 0)

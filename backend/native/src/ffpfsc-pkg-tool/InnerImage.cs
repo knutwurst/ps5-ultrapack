@@ -85,7 +85,6 @@ internal sealed class InnerImage : IDisposable
                 _outerReader = new ProsperoOuterPfsDecryptReader(_fs, map.OuterPfsSize, tweakKey, dataKey, kinds,
                                                                  OuterBlockSize, map.OuterPfsOffset);
             }
-            // every outer block is checked against imagedigs.dat the first time it is read
             if (verifyBlocks && ProsperoOuterBlockVerifier.Open(packagePath, passcode) is { } verifier)
                 _outerReader = new VerifiedOuterReader(_outerReader, verifier, map.OuterPfsSize);
 
@@ -437,7 +436,6 @@ internal sealed class NapsBlockReader : IMemoryReader
     public void Dispose() { _map.Clear(); _lru.Clear(); }
 }
 
-// reads whole outer blocks, checks each against the package's block checksums once, then hands out the bytes
 sealed class VerifiedOuterReader : IMemoryReader
 {
     readonly IMemoryReader _inner;

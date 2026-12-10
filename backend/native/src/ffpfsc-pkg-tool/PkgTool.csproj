@@ -39,8 +39,6 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
   <ItemGroup>
-    <!-- LibUltraPkg (GPL-3.0-or-later): this project's fork of LibProsperoPkg 1.2.0 build a3ee4c1a,
-         built from source, see ../LibUltraPkg/README.md. -->
     <ProjectReference Include="..\LibUltraPkg\LibUltraPkg.csproj" />
     <!-- The exact NuGet versions LibProsperoPkg 1.2.0 was compiled against
          (assembly versions 2.3.0 / 8.4.0 / 14.15.0). -->

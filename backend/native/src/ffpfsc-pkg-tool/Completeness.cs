@@ -13,8 +13,6 @@ using LibUltraPkg.PlayGo;
 
 namespace PkgTool;
 
-// a dump's files against the file list of the original package: its playgo-hash-table.dat holds
-// one hash per path of the retail image. Names of missing files are not in it, only their count
 internal static partial class Program
 {
     internal sealed class CompletenessDoc

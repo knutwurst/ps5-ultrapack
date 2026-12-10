@@ -18,12 +18,9 @@ using LibUltraPkg.PlayGo;
 
 namespace PkgTool;
 
-// ffpfsc-pkg-tool: thin CLI over LibUltraPkg (this project's fork of LibUltraPkg) for fPKG extract, inspect, build
-
 internal static partial class Program
 {
     const string ToolVersion = "2.8.1";
-    // the PlayGo format allows 1..1000 chunks; LibUltraPkg stopped at 255, LibUltraPkg allows all of them
     const int MaxPlayGoChunks = 1000;
 
     static int Main(string[] args)
@@ -354,7 +351,6 @@ internal static partial class Program
     static Dictionary<string, string> LiftCntSceSys(string pkg, string passcode, string tmpDir, List<string> errors)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        // the entries are checked against the digests the header records before any of them is handed out
         ProsperoCntIntegrityResult? integ = null;
         try { integ = ProsperoPackageArchive.VerifyCntEntryDigests(pkg, passcode, default, null); }
         catch (Exception ex) when (ex is InvalidDataException or NotSupportedException) { }
@@ -901,9 +897,6 @@ internal static partial class Program
                 var head = ms.GetBuffer();
                 uint magic = ms.Length < 4 ? 0u : (uint)(head[0] | (head[1] << 8) | (head[2] << 16) | (head[3] << 24));
                 Ok("inner.decode", $"eboot.bin read through the PFS ({eboot.size:N0} bytes)");
-                // 0xEEF51454 = fake-self (MakeFself, official SELFs). 0x1D3D154F is the PS4 magic that backport
-                // tools write; LibUltraPkg turns it into the PS5 one when it builds (rewriteMagic), a package
-                // built elsewhere keeps it. Whether a console starts such a package is not known: a warning
                 if      (magic == 0xEEF51454u) Ok("eboot.magic", "SCE fake-self (0xEEF51454) — good");
                 else if (magic == 0x1D3D154Fu) Warn("eboot.magic", "PS4-style SELF magic (0x1D3D154F) as backport tools write it; a package built by this app gets the PS5 magic, this one was built elsewhere");
                 else if (magic == 0x464C457Fu) Fail("eboot.magic", "raw ELF (0x7F454C46) — not fake-signed; kstuff-fpkg install path will refuse");
@@ -1524,10 +1517,7 @@ internal static partial class Program
             // the compressed single-file bundle, keep EnableCompressionInSingleFile off
             KrakenMaxDegreeOfParallelism = 0,
             LegacyZlibMaxDegreeOfParallelism = 0,
-            // the PS5 debug loader only takes the plaintext-no-auth outer PFS (0x000D); an AES-XTS
-            // wrap installs fine and then fails with CE-100096-6. Official debug packages use the same mode
             PublisherImageMode = ProsperoPublisherImageMode.PlaintextNoAuth,
-            // official packages keep every launch-time file in chunk 0; the source's playgo-chunk.dat overrides
             PlayGoChunkCount = 1,
             // the source's set is never copied verbatim; the library rebuilds its ranges for this image
             PreserveSourcePlayGoLayout = true,
@@ -1614,7 +1604,6 @@ internal static partial class Program
                 }
                 case "--playgo-chunks":
                 {
-                    // only for a generated set: official packages hold everything in chunk 0; a source playgo-chunk.dat wins
                     var v = Need(args, ref i, a);
                     if (!int.TryParse(v, out int chunks) || chunks < 1 || chunks > MaxPlayGoChunks)
                         throw new ArgumentException($"--playgo-chunks needs an integer 1..{MaxPlayGoChunks}");
@@ -1785,7 +1774,6 @@ internal static partial class Program
             {
                 if (!pakChunksRaised && ueMap.Chunks > opts.PlayGoChunkCount && !playGoChunksExplicit)
                     opts.PlayGoChunkCount = Math.Min(ueMap.Chunks, MaxPlayGoChunks);
-                // a count given by hand is kept or refused, never raised
                 if (playGoChunksExplicit && ueMap.Chunks > opts.PlayGoChunkCount)
                     throw new InvalidDataException($"--playgo-chunks {opts.PlayGoChunkCount} is too few: the game's chunk mapping needs {ueMap.Chunks} chunks");
                 PlayGoLayout.Enable(UeChunkMap.Assigner(ueMap.Rules), opts.PlayGoChunkCount, playGoChunksExplicit);
@@ -1944,7 +1932,6 @@ internal static partial class Program
                     }
                 }
 
-                // fake-sign raw ELFs with LibUltraPkg's MakeFself; SELFs and non-ELFs skipped
                 if (elfsToSign.Length > 0)
                 {
                     int signed = 0, skipped = 0;
@@ -2369,7 +2356,6 @@ internal static partial class Program
                 if (prop.Name == "attribute") { w.WriteNumber("attribute", newAttr); attrWritten = true; }
                 else if (drmTo != null && prop.Name == "applicationDrmType") w.WriteString("applicationDrmType", drmTo);
                 else prop.WriteTo(w);
-                // the order of official packages: attribute right after applicationDrmType
                 if (addAttr && !attrWritten && prop.Name == "applicationDrmType") { w.WriteNumber("attribute", newAttr); attrWritten = true; }
             }
             if (addAttr && !attrWritten) w.WriteNumber("attribute", newAttr);
@@ -2426,10 +2412,6 @@ internal static partial class Program
         catch { }
     }
 
-    // best effort: replays the builder's private param.json rewrite, warns when it can't
-    // LibUltraPkg normalises the SELFs of /eboot.bin, every .prx, fakelib/, sce_module/ and sce_sys/about/
-    // while it packs (BuildNormalizedSelf): a missing version trailer gets an SDK version record. Same calls,
-    // same answer, so ampr_emu.index holds the size the package does. Any failure keeps the size on disk
     static long BuilderSelfSize(string rel, string full, long size, ulong? sdk)
     {
         rel = rel.Replace('\\', '/');
@@ -2563,7 +2545,6 @@ internal static partial class Program
         }
     }
 
-    // PlayGo formats as LibUltraPkg writes them, as in official packages
     static uint U32(byte[] b, int o) => (uint)(b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24));
 
     // playgo-chunk.dat: plgx magic, total size at 0x10
@@ -2685,9 +2666,6 @@ internal static partial class Program
         return false;
     }
 
-    // LibUltraPkg and the GP5 kits label made-up chunks "Chunk #N"; a game's own set does not
-    // names a PS5 file system cannot hold apart: a backslash in a name, or two paths equal under the path hash's
-    // case rule (a..z uppercased); refused before any image work, the build would hang or collide at its end
     static void RefuseUnpackablePaths(string root)
     {
         var seen = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -2705,7 +2683,6 @@ internal static partial class Program
         }
     }
 
-    // the official layout this tool writes has empty chunk labels; a game's own set names its chunks
     static bool LooksGeneratedPlayGo(byte[] b)
     {
         if (b.AsSpan().IndexOf("Chunk #0"u8) >= 0) return true;
@@ -2728,7 +2705,6 @@ internal static partial class Program
     static bool LooksLikePlayGoFicm(byte[] b)
         => b.Length >= 16 && U32(b, 0) == 1u && U32(b, 8) == 16u && 16u + U32(b, 12) == (uint)b.Length;
 
-    // LibUltraPkg refuses symlinks anywhere in the target path (/tmp -> /private/tmp, thanks macOS)
     static string RealPath(string path)
     {
         var full = Path.GetFullPath(path);
