@@ -1,0 +1,27 @@
+using System;
+using LibProsperoPkg.PFS.Compression;
+
+namespace LibProsperoPkg.PFS;
+
+public sealed class ProsperoPublisherPprBuildOptions
+{
+	public required string SourceFolder { get; init; }
+
+	public required string OutputDirectory { get; init; }
+
+	public required string ContentId { get; init; }
+
+	public string Passcode { get; init; } = new string('0', 32);
+
+	public ProsperoPfsLayoutOptions PfsOptions { get; init; } = new ProsperoPfsLayoutOptions();
+
+	public ProsperoNapsBuildOptions NapsOptions { get; init; } = new ProsperoNapsBuildOptions();
+
+	public byte[]? OuterSeed { get; init; }
+
+	public bool DeterministicBuild { get; init; }
+
+	public bool EncryptOuterPfs { get; init; } = true;
+
+	public DateTime TimeStamp { get; init; } = DateTime.UnixEpoch;
+}

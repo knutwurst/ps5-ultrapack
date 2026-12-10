@@ -31,6 +31,8 @@ backend/native/src/ffpfsc-pkg-tool/patches/CecilPatch/bin/
 backend/native/src/ffpfsc-pkg-tool/patches/CecilPatch/obj/
 backend/native/src/LibOrbisPkg/bin/
 backend/native/src/LibOrbisPkg/obj/
+backend/native/src/LibProsperoPkg/bin/
+backend/native/src/LibProsperoPkg/obj/
 
 # macOS
 .DS_Store
