@@ -133,6 +133,26 @@ Found by three independent reviews of the fork; each has a regression test in `.
 - **Exec attribute.** A file is marked executable when it starts with the SELF magic (54 14 F5 EE), in any
   folder; the name and the folder no longer count. A data file named `.prx` stays data, a SELF under another
   name is executable.
+- **Chunk labels.** Generated chunk.dat files carry empty chunk labels (one NUL each) instead of
+  `Chunk #N`; a source set with an empty label keeps it empty when read.
+- **License field 0x56.** The debug license takes the app's DRM type from the license request:
+  2 for upgradable, 1 for demo, 3 for standard. `ProsperoLicenseRequest.ApplicationDrmType` is new.
+- **pfs-version.dat.** Always written from param.json's contentVersion (10 bytes, `NN.NNN.NNN`); a
+  file of that name in the source is replaced.
+
+## Deliberate differences from official packages
+
+- Empty pak files are left out of a game with a chunk mapping (an official build of that case did
+  not start).
+- Every PlayGo chunk is an initial chunk; a fake package is always installed whole.
+- A game's own keystone is kept, so saves of the original stay readable.
+- requiredSystemSoftwareVersion is written as given and never raised, so backports keep their lower
+  firmware.
+- uk-UA stays in playgo-scenario.json and in the language masks at any firmware; raising the firmware
+  would break backports, and leaving it out would leave chunks uninstalled on a console set to
+  Ukrainian.
+- Program files of a retail dump get the retail bit (byte 0x0B); without it a retail dump does not
+  start. Modules in `fakelib/` are taken over byte for byte.
 
 ## Removed
 

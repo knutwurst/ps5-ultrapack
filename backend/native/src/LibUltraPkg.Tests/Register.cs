@@ -11,5 +11,6 @@ static partial class Program
         PfsTests();
         CompressionTests();
         ExecTests();
+        LicenseTests();
     }
 }

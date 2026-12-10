@@ -38,7 +38,7 @@ public static class ProsperoSystemFiles
 		return BuildDebugLicenseDat(ProsperoVolumeType.Application, contentId);
 	}
 
-	public static byte[] BuildDebugLicenseDat(ProsperoVolumeType volumeType, string contentId, ReadOnlySpan<byte> entitlementKey = default(ReadOnlySpan<byte>))
+	public static byte[] BuildDebugLicenseDat(ProsperoVolumeType volumeType, string contentId, ReadOnlySpan<byte> entitlementKey = default(ReadOnlySpan<byte>), string? applicationDrmType = null)
 	{
 		byte[] array = EncodeContentId(contentId);
 		ValidateEntitlementKey(entitlementKey);
@@ -50,7 +50,12 @@ public static class ProsperoSystemFiles
 		BinaryPrimitives.WriteUInt16BigEndian(array2.AsSpan(80), 512);
 		BinaryPrimitives.WriteUInt16BigEndian(array2.AsSpan(82), 16);
 		BinaryPrimitives.WriteUInt16BigEndian(array2.AsSpan(84), GetLicenseContentType(volumeType));
-		BinaryPrimitives.WriteUInt16BigEndian(array2.AsSpan(86), (ushort)((volumeType == ProsperoVolumeType.Application) ? 3 : 0));
+		BinaryPrimitives.WriteUInt16BigEndian(array2.AsSpan(86), (ushort)((volumeType != ProsperoVolumeType.Application) ? 0 : (applicationDrmType?.ToLowerInvariant() switch
+		{
+			"upgradable" => 2,
+			"demo" => 1,
+			_ => 3,
+		})));
 		array2[103] = 1;
 		byte[] array3 = new byte[48];
 		array.CopyTo(array3, 0);
@@ -90,11 +95,11 @@ public static class ProsperoSystemFiles
 		return array2;
 	}
 
-	public static ProsperoLicenseArtifacts BuildDebugLicense(ProsperoVolumeType volumeType, string contentId, ReadOnlySpan<byte> entitlementKey = default(ReadOnlySpan<byte>))
+	public static ProsperoLicenseArtifacts BuildDebugLicense(ProsperoVolumeType volumeType, string contentId, ReadOnlySpan<byte> entitlementKey = default(ReadOnlySpan<byte>), string? applicationDrmType = null)
 	{
 		return new ProsperoLicenseArtifacts
 		{
-			LicenseDat = BuildDebugLicenseDat(volumeType, contentId, entitlementKey),
+			LicenseDat = BuildDebugLicenseDat(volumeType, contentId, entitlementKey, applicationDrmType),
 			LicenseInfo = BuildDebugLicenseInfo(volumeType, contentId, entitlementKey)
 		};
 	}

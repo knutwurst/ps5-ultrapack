@@ -8,7 +8,7 @@ namespace LibUltraPkg.Tests;
 
 static partial class Program
 {
-    static string BuildTestPackage(string dir, Dictionary<string, byte[]> files)
+    static string BuildTestPackage(string dir, Dictionary<string, byte[]> files, IProsperoLicenseProvider? license = null)
     {
         var src = Path.Combine(dir, "src");
         foreach (var (rel, data) in files)
@@ -30,6 +30,7 @@ static partial class Program
             Passcode = new string('0', 32),
             DeterministicBuild = true,
             TemporaryDirectory = dir,
+            LicenseProvider = license,
         }).OutputPath;
     }
 

@@ -75,6 +75,13 @@ until 2.8.1 (code with the changes):
   `constant-spans` and `extract-inner` gave the same results. A rebuild with Kraken block reuse took
   over the same blocks with both.
 
+## Where packages differ from official ones
+
+On purpose, and listed in `CHANGES.md` under "Deliberate differences from official packages": empty
+pak files left out, every PlayGo chunk initial, the game's keystone kept, the firmware requirement
+never raised, uk-UA kept in the PlayGo languages, the retail bit set on program files of a retail
+dump.
+
 ## Building
 
 `../ffpfsc-pkg-tool/PkgTool.csproj` references this project; `BUILD_PKG_TOOL.sh` (macOS) and

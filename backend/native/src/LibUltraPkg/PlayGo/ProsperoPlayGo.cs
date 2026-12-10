@@ -527,7 +527,7 @@ public static class ProsperoPlayGo
 		WritePtr(span, 192, 256u, 32u);
 		WritePtr(span, 200, 288u, 8u);
 		bool flag = publisherNwonly && !includePublisherLabels;
-		WritePtr(span, 208, 304u, flag ? 1u : 9u);
+		WritePtr(span, 208, 304u, 1u);
 		WritePtr(span, 216, 320u, 32u);
 		WritePtr(span, 224, 352u, 32u);
 		WritePtr(span, 232, 384u, 2u);
@@ -538,11 +538,6 @@ public static class ProsperoPlayGo
 		span[264] = 17;
 		BinaryPrimitives.WriteUInt64LittleEndian(span[272..], languageMask);
 		BinaryPrimitives.WriteUInt32LittleEndian(span[292..], 1u);
-		if (!flag)
-		{
-			byte[] bytes2 = Encoding.ASCII.GetBytes("Chunk #0");
-			bytes2.CopyTo(span[304..]);
-		}
 		BinaryPrimitives.WriteUInt64LittleEndian(span[320..], 0uL);
 		BinaryPrimitives.WriteUInt64LittleEndian(span[328..], chunkDataSize);
 		BinaryPrimitives.WriteUInt64LittleEndian(span[336..], chunkDataSize);
@@ -657,8 +652,7 @@ public static class ProsperoPlayGo
 		}
 		int num4 = num2 + 1;
 		bool flag2 = publisherNwonly && !includePublisherLabels && sourceChunkLabels == null;
-		string[] array2 = sourceChunkLabels?.ToArray() ?? (from index in Enumerable.Range(0, count2)
-			select $"Chunk #{index}").ToArray();
+		string[] array2 = sourceChunkLabels?.ToArray() ?? Enumerable.Repeat("", count2).ToArray();
 		int[] array3 = new int[count2];
 		int num5 = (flag2 ? 1 : 0);
 		if (!flag2)
@@ -1303,10 +1297,6 @@ public static class ProsperoPlayGo
 			catch (DecoderFallbackException innerException)
 			{
 				throw new InvalidDataException("Source PlayGo label is not UTF-8.", innerException);
-			}
-			if (array8[j].Length == 0)
-			{
-				array8[j] = $"Chunk #{j}";
 			}
 		}
 		return new SourceLayout(array8, array9, dictionary, seed, key);

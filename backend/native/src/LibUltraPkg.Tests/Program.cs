@@ -15,7 +15,7 @@ static partial class Program
         foreach (var (name, run) in All.Where(t => args.Length == 0 || args.Any(a => t.Name.Contains(a))))
         {
             try { run(); Console.WriteLine($"[PASS] {name}"); }
-            catch (Exception e) { failed++; Console.WriteLine($"[FAIL] {name}: {e.GetType().Name}: {e.Message}"); }
+            catch (Exception e) { failed++; Console.WriteLine($"[FAIL] {name}: {e.GetType().Name}: {e.Message}"); if (Environment.GetEnvironmentVariable("LUP_TRACE") == "1") Console.WriteLine(e); }
         }
         Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");
         return failed == 0 ? 0 : 1;

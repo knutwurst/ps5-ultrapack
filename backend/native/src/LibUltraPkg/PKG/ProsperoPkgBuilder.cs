@@ -1338,11 +1338,9 @@ public static class ProsperoPkgBuilder
 		FSDir fSDir2 = fSDir.Dirs.FirstOrDefault((FSDir d) => d.name == "sce_sys");
 		if (fSDir2 != null)
 		{
-			if (!fSDir2.Files.Any((FSFile f) => f.name == "pfs-version.dat"))
-			{
-				byte[] bytes = Encoding.ASCII.GetBytes(NormalizePfsContentVersion(ReadParamJsonInfo(sourceFolder, sourceMode, projectFilePath).ContentVersion));
-				AddFile(fSDir2, "pfs-version.dat", bytes);
-			}
+			fSDir2.Files.RemoveAll((FSFile f) => f.name == "pfs-version.dat");
+			byte[] bytes = Encoding.ASCII.GetBytes(NormalizePfsContentVersion(ReadParamJsonInfo(sourceFolder, sourceMode, projectFilePath).ContentVersion));
+			AddFile(fSDir2, "pfs-version.dat", bytes);
 			if (volumeType == ProsperoVolumeType.Application && !fSDir2.Files.Any((FSFile f) => f.name == "keystone"))
 			{
 				byte[] data = Crypto.CreateKeystone(passcode, 3);
@@ -3480,7 +3478,8 @@ public static class ProsperoPkgBuilder
 				{
 					VolumeType = volumeType,
 					ContentId = contentId,
-					EntitlementKey = entitlementKey
+					EntitlementKey = entitlementKey,
+					ApplicationDrmType = applicationDrmType
 				};
 				providedLicense = licenseProvider.GetLicense(request);
 				if (providedLicense == null)

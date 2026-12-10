@@ -15,6 +15,8 @@ public sealed class ProsperoLicenseRequest
     public required string ContentId { get; init; }
 
     public byte[]? EntitlementKey { get; init; }
+
+    public string? ApplicationDrmType { get; init; }
 }
 
 public sealed class ProsperoLicenseArtifacts
