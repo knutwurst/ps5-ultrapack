@@ -4448,7 +4448,7 @@ class JobDialog(EmbeddedDialog):
         "ps4out": "This folder holds PS4 packages too. They go to their own folder: sorted into the PS4 "
                   "library ('<Title> [CUSA…] [vX]', UPDATE and DLC named), or a package unpacked into a "
                   "folder. Each list remembers the folders last used for its platform.",
-        "lz4": "Packs the game's data into LZ4 asset packs that ampr_emu reads while the game runs: about half "
+        "lz4": "Packs the game's data into LZ4 asset packs that ampr-emu-ng reads while the game runs: about half "
                "the size, quicker from USB. Only for games that load through AMPR. Every packed file is checked "
                "against the original. Goes into an .exfat or a folder; keep the original until the game ran on "
                "the console.",

@@ -19,7 +19,8 @@ AMPR_LIBRARY = "libSceAmpr"
 RUNTIME_NAME = "libSceAmpr.sprx"
 INDEX_NAME = "ampr_emu.index"
 ASSETS_INDEX = "ampr_assets.index"
-RUNTIME_VERSION = "0.4.2.1"
+# ampr-emu-ng reads ampr_emu's LZ4 packs as well (its "lz4" mode); one runtime for LZ4 and zstd
+RUNTIME_VERSION = "0.5.2"
 MIN_GAIN_PERCENT = 5
 
 # loose: anything opened before AMPR runs. last rule wins, fnmatch * crosses /
@@ -84,15 +85,15 @@ class Lz4Error(RuntimeError):
 
 
 def runtime_path() -> Path:
-    """the bundled libSceAmpr.sprx that can read packs"""
-    candidates = [_HERE / "native" / "ampr" / RUNTIME_NAME]
+    """the bundled libSceAmpr.sprx that can read packs (ampr-emu-ng, shared with the zstd packs)"""
+    candidates = [_HERE / "native" / "ampr-ng" / RUNTIME_NAME]
     frozen = getattr(sys, "_MEIPASS", None)
     if frozen:
-        candidates += [Path(frozen) / "backend" / "native" / "ampr" / RUNTIME_NAME]
+        candidates += [Path(frozen) / "backend" / "native" / "ampr-ng" / RUNTIME_NAME]
     for p in candidates:
         if p.is_file():
             return p
-    raise Lz4Error(f"the ampr_emu runtime ({RUNTIME_NAME} {RUNTIME_VERSION}) is missing from the app; "
+    raise Lz4Error(f"the ampr-emu-ng runtime ({RUNTIME_NAME} {RUNTIME_VERSION}) is missing from the app; "
                    "in a source checkout run ./FETCH_AMPR_EMU.sh")
 
 
@@ -163,7 +164,7 @@ def pack_game(root: Path, *, profile: Path | None = None, workers: int = 0, log=
     fakelib.mkdir(exist_ok=True)
     old = fakelib / RUNTIME_NAME
     if old.exists():
-        log(f"[INFO] Replacing the game's {RUNTIME_NAME} with ampr_emu {RUNTIME_VERSION}, which reads LZ4 packs.")
+        log(f"[INFO] Replacing the game's {RUNTIME_NAME} with ampr-emu-ng {RUNTIME_VERSION}, which reads LZ4 packs.")
     shutil.copyfile(runtime_path(), old)
 
     index = root / INDEX_NAME

@@ -12,6 +12,10 @@ ZSTD PACKS
     reads, less memory, a file index without the old 48 MiB limit that
     kept large games from starting, and save fixes. The pack format is
     unchanged.
+  - LZ4 packs get ampr-emu-ng as their runtime too; it reads ampr_emu's
+    LZ4 pack format. ampr_emu's own runtime (an upstream test build that
+    could crash some games when they save) is no longer shipped. The LZ4
+    packer stays ampr_emu's.
 
 ────────────────────────────────────────────────────────────────────────
   v2.8.1

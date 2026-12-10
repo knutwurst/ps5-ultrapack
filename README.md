@@ -102,7 +102,7 @@ Asset packs make a game smaller and keep it a plain folder or `.exfat`. A runtim
 |---|---|---|
 | Games | Only games that load through AMPR (their `eboot.bin` imports libSceAmpr) | Any game |
 | What goes in | Data in subfolders; executables, configs and media stay loose (or your own profile) | Everything except `eboot.bin`, `.elf`/`.self`/`.prx`/`.sprx`, `.ini`, `sce_sys/`, `sce_module/` and `fakelib*/` |
-| Runtime | drakmor's ampr_emu 0.4.2.1 | quer3q's ampr-emu-ng 0.5.2 |
+| Runtime | quer3q's ampr-emu-ng 0.5.2 | quer3q's ampr-emu-ng 0.5.2 |
 | Files | `ampr_assets-NNN.pak`, `ampr_assets.index` | `ampr_zstd-NNN.pak`, `ampr_zstd.index` |
 | Settings | Optional TOML profile | Level 1 (fast), 5, 9 or 19 (smallest) |
 
@@ -284,7 +284,8 @@ This isn't a fork, but it builds on a lot of other people's work. Thanks to:
 - The authors of ShadowMountPlus and MicroMount, which load the `.ffpfsc` containers.
 - EchoStretch for kstuff-lite, and Drakmor and ArkSama for the fpkg launch fixes. Without them fPKG on 11.60 wouldn't launch at all.
 - [BestPig](https://github.com/BestPig/BackPork) for the BackPork library patches.
-- [drakmor](https://github.com/drakmor/ampr_emu) for ampr_emu, whose packer and runtime the LZ4 asset packs use (GPL-3), and Nazky and the other Lazy_AMPR authors for showing what it can do.
+- [drakmor](https://github.com/drakmor/ampr_emu) for ampr_emu, whose packer writes the LZ4 asset packs (GPL-3), and Nazky and the other Lazy_AMPR authors for showing what it can do.
+- [quer3q](https://github.com/quer3q/ampr-emu-ng) for ampr-emu-ng, the runtime that reads the LZ4 and zstd packs on the console (GPL-3.0-or-later).
 - [quer3q](https://github.com/quer3q/ampr-emu-ng) for ampr-emu-ng, the runtime that reads the zstd packs (bundled, GPL-3.0-or-later), and for the zstd pack format as ps5-dump-forge documents it. My packer is written from those documents. I checked it against ps5-dump-forge's reader and writer, ampr-emu-ng's own index and mount code, Alembic's format checker and strongt1me's implementation.
 - titoum-be, who got it running on Windows and sent the launcher and build script the Windows version is based on ([#1](https://github.com/knutwurst/ps5-ultrapack/issues/1)).
 
@@ -299,7 +300,7 @@ The details, including trademark notes, are in [`NOTICES.md`](NOTICES.md). Short
 - MkPFS 1.0.0 is **GPL-3.0-or-later** ([`backend/mkpfs/LICENSE`](backend/mkpfs/LICENSE)).
 - LibProsperoPkg 1.2.0 is **GPL-3.0-or-later** ([`backend/native/LICENSE.LibProsperoPkg`](backend/native/LICENSE.LibProsperoPkg)).
 - The UnRAR sources are under the **UnRAR license**: free for extraction, but they may not be used to build a RAR-compatible compressor ([`backend/unrar/license.txt`](backend/unrar/license.txt)).
-- ampr_emu's packer (`backend/ampr_pack/`) and its runtime `libSceAmpr.sprx` are **GPL-3.0** (drakmor).
+- ampr_emu's packer (`backend/ampr_pack/`) is **GPL-3.0** (drakmor).
 - ampr-emu-ng's runtime `libSceAmpr.sprx` for zstd packs is **GPL-3.0-or-later** (quer3q). It is fetched by `FETCH_AMPR_EMU.sh` with a pinned SHA-256, and its source archive is attached to every release.
 - `make_fself.py` is **BSD-3-Clause**, attribution in the file header.
 - Bizkut's ps5-ffpfs-cli has no license file. `backend/cli.py` started from it and has been mostly rewritten. I don't claim a license for what's left of the original code; the GPL covers my changes. See `NOTICES.md`.

@@ -35,7 +35,7 @@ _BACKEND_REQUIRED = [
     "organize_lib.py", "ps4pkg.py", "ps4_sort.py", "after_job.py", "title_db.py", "patch_backup.py",
     "lz4_packs.py", "zstd_packs.py", _os.path.join("ampr_pack", "ampr_pack.py"), _os.path.join("ampr_pack", "ampr_pack_format.py"),
     _os.path.join("ampr_pack", "build_ampr_index.py"), _os.path.join("ampr_pack", "LICENSE"),
-    _os.path.join("native", "ampr", "libSceAmpr.sprx"), _os.path.join("native", "ampr", "LICENSE.ampr_emu"),   # FETCH_AMPR_EMU.sh
+    _os.path.join("native", "ampr", "LICENSE.ampr_emu"),   # FETCH_AMPR_EMU.sh
     _os.path.join("native", "ampr-ng", "libSceAmpr.sprx"), _os.path.join("native", "ampr-ng", "LICENSE.ampr-emu-ng"),
     _os.path.join("mkpfs", "cli.py"), _os.path.join("mkpfs", "pfs.py"),
     _os.path.join("unrar", "__init__.py"), _os.path.join("unrar", "rarfile.py"),

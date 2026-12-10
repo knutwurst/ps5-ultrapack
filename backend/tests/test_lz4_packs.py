@@ -22,7 +22,7 @@ import lz4_packs  # noqa: E402
 from test_backport import _elf_with_imports  # noqa: E402
 
 CLI = BACKEND / "cli.py"
-HAVE_RUNTIME = (BACKEND / "native" / "ampr" / "libSceAmpr.sprx").is_file()
+HAVE_RUNTIME = (BACKEND / "native" / "ampr-ng" / "libSceAmpr.sprx").is_file()
 
 
 def _game(root: Path, ampr: bool = True) -> Path:
@@ -48,7 +48,7 @@ def _files(root: Path) -> set[str]:
     return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
 
 
-@unittest.skipUnless(HAVE_RUNTIME, "run ./FETCH_AMPR_EMU.sh for the ampr_emu runtime")
+@unittest.skipUnless(HAVE_RUNTIME, "run ./FETCH_AMPR_EMU.sh for the ampr-emu-ng runtime")
 class PackGame(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="lz4-test-"))
@@ -129,7 +129,7 @@ class PackGame(unittest.TestCase):
             lz4_packs.pack_game(game)
 
 
-@unittest.skipUnless(HAVE_RUNTIME, "run ./FETCH_AMPR_EMU.sh for the ampr_emu runtime")
+@unittest.skipUnless(HAVE_RUNTIME, "run ./FETCH_AMPR_EMU.sh for the ampr-emu-ng runtime")
 class ChainLz4(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="lz4-chain-"))
