@@ -602,6 +602,52 @@ def test_ampr_index_after_self_normalising(r: Runner):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_fakelib_keeps_its_header_on_rebuild(r: Runner):
+    src = r.work / "fakelib_src"; shutil.rmtree(src, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+    pj = src / "sce_sys" / "param.json"
+    pj.write_text(json.dumps({**json.loads(pj.read_text()), "applicationDrmType": "standard"}))
+    made = [src]
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099", "--deterministic"]
+    base = r.work / "fakelib_base"; made.append(base)
+    shutil.rmtree(base, ignore_errors=True); base.mkdir()
+    r.run_tool(["build", str(fetch_hbt(r.work / "hbt")), str(base), *ids])
+    signed = r.work / "fakelib_signed"; made.append(signed)
+    shutil.rmtree(signed, ignore_errors=True)
+    pkg0 = next(base.glob("*.pkg"), None)
+    if pkg0: r.run_tool(["extract-inner", str(pkg0), str(signed)])
+    if not r.check("fakelib.fixture", (signed / "eboot.bin").is_file(), "a signed module to start from", ""):
+        return
+    module = bytearray((signed / "eboot.bin").read_bytes()); module[0x0B] = 0
+    (src / "fakelib").mkdir()
+    (src / "fakelib" / "libSceAmpr.sprx").write_bytes(bytes(module))
+
+    def byte0b(pkg: Path, tag: str) -> tuple[int, int]:
+        x = r.work / f"fakelib_x_{tag}"; made.append(x)
+        shutil.rmtree(x, ignore_errors=True)
+        r.run_tool(["extract-inner", str(pkg), str(x)])
+        get = lambda rel: (x / rel).read_bytes()[0x0B] if (x / rel).is_file() else -1
+        return get("eboot.bin"), get("fakelib/libSceAmpr.sprx")
+
+    try:
+        pkgs = []
+        for step in range(2):
+            out = r.work / f"fakelib_out{step}"; made.append(out)
+            shutil.rmtree(out, ignore_errors=True); out.mkdir()
+            rc, log = r.run_tool(["build", str(src if step == 0 else pkgs[-1]), str(out), *ids])
+            pkg = next(out.glob("*.pkg"), None)
+            if not r.check(f"fakelib.build{step}", rc == 0 and pkg is not None, "built", log[-300:]):
+                return
+            pkgs.append(pkg)
+        first, again = byte0b(pkgs[0], "a"), byte0b(pkgs[1], "b")
+        r.check("fakelib.retail-bit", first == (0x10, 0) and again == first,
+                "eboot gets the retail bit, the fakelib module never; a rebuild keeps both as the first build",
+                f"first eboot/fakelib 0x0B = {first}, rebuild = {again}")
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_completeness_against_the_original_list(r: Runner):
     # a dump against the file list of the package it came from (playgo-hash-table.dat): files missing
     # are counted, files that are not in it are named; a .pkg build logs the same
@@ -2928,6 +2974,7 @@ def main():
         ("unreal layout guards",            test_unreal_layout_guards),
         ("unpackable names refused",        test_unpackable_names),
         ("header and tail damage",          test_header_and_tail_damage),
+        ("fakelib header on rebuild",       test_fakelib_keeps_its_header_on_rebuild),
         ("rebuild matches first build",     test_rebuild_matches_first_build),
         ("extract-outer default",            test_extract_outer_default),
         ("non-ASCII names round trip",      test_non_ascii_names),

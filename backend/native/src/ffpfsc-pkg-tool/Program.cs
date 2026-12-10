@@ -2042,6 +2042,7 @@ internal static partial class Program
                         bool isLoadable = name == "eboot.bin" || ext == ".prx" || ext == ".sprx";
                         if (!isLoadable) continue;
                         if (relFromRoot.StartsWith("sce_sys/about/", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (relFromRoot.StartsWith("fakelib/", StringComparison.OrdinalIgnoreCase)) { selfLeft++; continue; }
                         try
                         {
                             byte[] head = new byte[16];
