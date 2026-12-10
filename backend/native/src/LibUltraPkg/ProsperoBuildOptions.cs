@@ -47,6 +47,8 @@ public sealed class ProsperoBuildOptions
 
 	public DateTime TimeStamp { get; set; } = DateTime.UnixEpoch;
 
+	public DateTime? CreationTime { get; set; }
+
 	public bool GenerateParamJsonIfMissing { get; set; } = true;
 
 	public bool CompressInnerImage { get; set; }

@@ -456,6 +456,7 @@ public static class ProsperoPackageBuilder
 			EntitlementKey = options.EntitlementKey,
 			VolumeType = ProsperoVolumeTypeForMode(options.Mode),
 			TimeStamp = options.TimeStamp,
+			CreationTime = options.CreationTime,
 			CompressInnerImage = options.CompressInnerImage,
 			InnerCompression = options.InnerCompression,
 			KrakenCompressionLevel = options.KrakenCompressionLevel,
@@ -604,7 +605,7 @@ public static class ProsperoPackageBuilder
 			Func<Stream, byte[], byte[]> func = ((flag2 || siInputs == null) ? null : ((Func<Stream, byte[], byte[]>)((Stream mountImage, byte[] playGoChunkCrc) => ProsperoSiArchive.BuildDebugSiSegment(siInputs.Xml, siInputs.PlayGoChunkDat, mountImage, siInputs.InnerImageSize, warnings, siInputs.NapsMeta18, siInputs.IncludePfsImageXml, siInputs.ContentFiles, siInputs.InnerImage, siInputs.NapsIntegrityProvider, siInputs.NapsPfsImageKey, siInputs.NapsPfsImageSeed, options.CancellationToken, (string message) =>
 			{
 				log("[finalize] " + message);
-			}, playGoChunkCrc))));
+			}, playGoChunkCrc, siInputs.CreationTime))));
 			string text8 = siInputs?.PrepositionedOuterImagePath;
 			IReadOnlyList<string> collection = checked(ProsperoFihBuilder.BuildFromCnt(text, finalPath, flag2 ? ProsperoFihVariant.Official : ProsperoFihVariant.Debug, log, null, null, null, siArchiveStreamWithChunkCrcFactory: func, nestedImageDigest: nestedImageDigest, nestedImageSize: (long)(siInputs?.NapsLayoutSize ?? 0), nestedMetaBaseBlocks: siInputs?.NestedMetaBaseBlocks ?? 0, nwonlyContentVersionHi: siInputs?.ContentVersionHigh ?? 0, nwonlyNapsFileCount: (int)(siInputs?.FihNapsFileCount ?? 0), nwonlyAppFileCount: siInputs?.AppFileCount ?? 0, nwonlySparseAfidCount: siInputs?.SparseAfidCount ?? 0, nwonlyEmptyFileCount: siInputs?.EmptyFileCount ?? 0, nwonlyNdblock: siInputs?.InnerNdblock ?? 0, outerSuperblockIndex: siInputs?.OuterSuperblockIndex ?? (-1), retailFinalizationProvider: options.RetailFinalizationProvider, cancellationToken: options.CancellationToken, externalPfsImagePath: text8 ?? siInputs?.TemporaryOuterImagePath, externalPfsImageOffset: (text8 != null) ? 65536 : 0, pfsImageAlreadyInOutput: text8 != null, precomputedPfsBlockCrc32C: siInputs?.PrecomputedOuterBlockCrc32C));
 			warnings.AddRange(collection);

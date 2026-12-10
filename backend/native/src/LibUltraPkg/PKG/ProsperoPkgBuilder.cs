@@ -102,6 +102,33 @@ public static class ProsperoPkgBuilder
 		};
 	}
 
+	private static bool IsScenarioImage(string name)
+	{
+		string fileName = Path.GetFileName(name);
+		if (fileName.Length == 21 && fileName.StartsWith("playgo-scenario", StringComparison.OrdinalIgnoreCase) && char.IsAsciiDigit(fileName[15]) && char.IsAsciiDigit(fileName[16]))
+		{
+			if (!fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+			{
+				return fileName.EndsWith(".dds", StringComparison.OrdinalIgnoreCase);
+			}
+			return true;
+		}
+		return false;
+	}
+
+	private static bool IsNonGameCategory(byte[] paramJson)
+	{
+		try
+		{
+			using JsonDocument jsonDocument = JsonDocument.Parse(paramJson);
+			return jsonDocument.RootElement.ValueKind == JsonValueKind.Object && jsonDocument.RootElement.TryGetProperty("applicationCategoryType", out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var value2) && (value2 & -65536) != 0;
+		}
+		catch (JsonException)
+		{
+			return false;
+		}
+	}
+
 	public static bool IsAdditionalContent(ProsperoVolumeType type)
 	{
 		if ((uint)(type - 1) <= 1u)
@@ -436,6 +463,7 @@ public static class ProsperoPkgBuilder
 						capturedSi = new ProsperoSiBuildInputs
 						{
 							Xml = prosperoPfsImageXmlOptions,
+							CreationTime = props.CreationTime,
 							PlayGoChunkDat = array,
 							InnerImageSize = num3,
 							NapsLayoutSize = 0uL
@@ -464,7 +492,7 @@ public static class ProsperoPkgBuilder
 		fileStream.Position = 0L;
 		byte[] array = new byte[num];
 		fileStream.ReadExactly(array);
-		byte[] array2 = ProsperoSiArchive.WriteZip(ProsperoSiArchive.BuildMembers(props.ContentId, null, null, null, null, null, array));
+		byte[] array2 = ProsperoSiArchive.WriteZip(ProsperoSiArchive.BuildMembers(props.ContentId, null, null, null, null, null, array), props.CreationTime);
 		fileStream.Position = num;
 		fileStream.Write(array2);
 		log($"Appended PSAL SI segment: 0x{array2.Length:X} bytes.");
@@ -991,6 +1019,7 @@ public static class ProsperoPkgBuilder
 				siInputs = new ProsperoSiBuildInputs
 				{
 					Xml = prosperoPfsImageXmlOptions,
+					CreationTime = props.CreationTime,
 					PlayGoChunkDat = array6,
 					InnerImageSize = (long)num7,
 					InnerNdblock = prosperoPs5InnerImageResult.Ndblock,
@@ -2099,7 +2128,7 @@ public static class ProsperoPkgBuilder
 			content_id = props.ContentId,
 			drm_type = ((!flag3) ? 16u : 0u),
 			content_type = content_type,
-			content_flags = (ContentFlags)((uint)ContentFlagsFor(props.VolumeType) | (uint)((props.UsePublisherPprNaps && !flag) ? 131072 : 0) | (uint)(flag2 ? 134217728 : 0)),
+			content_flags = (ContentFlags)((uint)ContentFlagsFor(props.VolumeType) | (uint)((props.UsePublisherPprNaps && !flag) ? 131072 : 0) | (uint)(flag2 ? 134217728 : 0) | (uint)((SourceHooks.StrictOfficial && IsNonGameCategory(array)) ? ContentFlags.NON_GAME : 0)),
 			promote_size = 0u,
 			version_date = 539231496u,
 			version_hash = 152027073u,
@@ -2244,6 +2273,10 @@ public static class ProsperoPkgBuilder
 				byte[] fileData2 = ProsperoDdsEncoder.EncodePngToDds(array5, props.TemporaryDirectory);
 				for (int num3 = 0; num3 < playGoSourceConfiguration.Counts.ScenarioCount; num3++)
 				{
+					if (pkg3.Entries.Any((Entry e) => e.Id == (EntryId)(12304 + num3) || e.Id == (EntryId)(12368 + num3)))
+					{
+						continue;
+					}
 					pkg3.Entries.Add(new GenericEntry((EntryId)(12304 + num3), $"playgo-scenario{num3:d2}.png")
 					{
 						FileData = array5
@@ -2775,7 +2808,7 @@ public static class ProsperoPkgBuilder
 				ComputeContentDigest(pkg, pfs_image_digest, flag)
 			}
 		};
-		if (flag)
+		if (flag && !(SourceHooks.StrictOfficial && pkg.Header.content_type == 32))
 		{
 			dictionary[GeneralDigest.GameDigest] = pfs_image_digest;
 			dictionary[GeneralDigest.TargetDigest] = pfs_image_digest;
@@ -2909,11 +2942,12 @@ public static class ProsperoPkgBuilder
 			}
 			jsonObject["versionFileUri"] = text.PadRight(255, ' ');
 		}
-		DateTime dateTime = props.TimeStamp.Kind switch
+		DateTime dateTime2 = props.CreationTime ?? props.TimeStamp;
+		DateTime dateTime = dateTime2.Kind switch
 		{
-			DateTimeKind.Utc => props.TimeStamp, 
-			DateTimeKind.Local => props.TimeStamp.ToUniversalTime(), 
-			_ => DateTime.SpecifyKind(props.TimeStamp, DateTimeKind.Utc), 
+			DateTimeKind.Utc => dateTime2, 
+			DateTimeKind.Local => dateTime2.ToUniversalTime(), 
+			_ => DateTime.SpecifyKind(dateTime2, DateTimeKind.Utc), 
 		};
 		JsonNode jsonNode2 = (jsonObject["pubtools"] as JsonObject)?["loudnessSnd0"]?.DeepClone();
 		JsonObject jsonObject2 = new JsonObject
@@ -3589,7 +3623,7 @@ public static class ProsperoPkgBuilder
 		}
 		foreach (var (text5, path) in sceSysFiles)
 		{
-			if (Path.GetFileName(text5).StartsWith("playgo-", StringComparison.OrdinalIgnoreCase) || !EntryNames.NameToId.TryGetValue(text5, out var value5))
+			if ((Path.GetFileName(text5).StartsWith("playgo-", StringComparison.OrdinalIgnoreCase) && !IsScenarioImage(text5)) || !EntryNames.NameToId.TryGetValue(text5, out var value5))
 			{
 				continue;
 			}

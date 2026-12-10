@@ -38,6 +38,8 @@ public sealed class ProsperoPkgBuildProperties
 
 	public DateTime TimeStamp { get; init; } = DateTime.UnixEpoch;
 
+	public DateTime? CreationTime { get; init; }
+
 	public bool CompressInnerImage { get; init; }
 
 	public ProsperoInnerCompression InnerCompression { get; init; }

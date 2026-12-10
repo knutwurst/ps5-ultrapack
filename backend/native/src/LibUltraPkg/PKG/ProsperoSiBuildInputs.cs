@@ -14,6 +14,8 @@ internal sealed class ProsperoSiBuildInputs
 
 	public byte[]? PlayGoChunkDat { get; init; }
 
+	public DateTime? CreationTime { get; init; }
+
 	public long InnerImageSize { get; init; }
 
 	public long InnerNdblock { get; init; }

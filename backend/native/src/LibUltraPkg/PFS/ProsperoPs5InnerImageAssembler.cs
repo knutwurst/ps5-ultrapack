@@ -965,7 +965,7 @@ public sealed class ProsperoPs5InnerImageAssembler
 				}
 			}
 			_log("Inner data compression and write: complete.");
-			long logicalDataBlocks = RoundUp(Math.Max(num25, 1L), 262144L) / 65536;
+			long logicalDataBlocks = num25 / 262144 * 4;
 			BuildDirents(dir);
 			List<byte[]> list9 = BuildMetadataPayloads(list, list3, list7, list6, inodeFltInode, aprFltInode, afidTableInode, dir);
 			_log($"Metadata tables prepared: {list.Count:N0} directories, {list3.Count:N0} file inodes, {list9.Count:N0} payloads.");
@@ -2295,7 +2295,7 @@ public sealed class ProsperoPs5InnerImageAssembler
 			num4 = (num3 + 1) & -2;
 		}
 		trailingMetadataBlocks = num4 - num3;
-		long num5 = logicalDataBlocks + 60;
+		long num5 = logicalDataBlocks + 64;
 		long num6 = (num5 + 1 + num2) * 65536;
 		ndblock = num5 + num4;
 		long[] array = new long[metadataPayloads.Count];

@@ -60,7 +60,7 @@ public static class ProsperoSiArchive
 		return list;
 	}
 
-	public static byte[] BuildDebugSiSegment(ProsperoPfsImageXmlOptions pfsImageXml, byte[]? playGoChunkDat, byte[] mountImage, long innerImageSize = 0L, ICollection<string>? warnings = null, byte[]? napsMeta18 = null, bool includePfsImageXml = true, IReadOnlyList<(string Path, long Size)>? contentFiles = null, ProsperoPs5InnerImageResult? innerImage = null, IProsperoNapsIntegrityProvider? integrityProvider = null, byte[]? pfsImageKey = null, byte[]? pfsImageSeed = null, CancellationToken cancellationToken = default(CancellationToken), Action<string>? progressLogger = null)
+	public static byte[] BuildDebugSiSegment(ProsperoPfsImageXmlOptions pfsImageXml, byte[]? playGoChunkDat, byte[] mountImage, long innerImageSize = 0L, ICollection<string>? warnings = null, byte[]? napsMeta18 = null, bool includePfsImageXml = true, IReadOnlyList<(string Path, long Size)>? contentFiles = null, ProsperoPs5InnerImageResult? innerImage = null, IProsperoNapsIntegrityProvider? integrityProvider = null, byte[]? pfsImageKey = null, byte[]? pfsImageSeed = null, CancellationToken cancellationToken = default(CancellationToken), Action<string>? progressLogger = null, DateTime? memberTime = null)
 	{
 		ArgumentNullException.ThrowIfNull(pfsImageXml, "pfsImageXml");
 		ArgumentNullException.ThrowIfNull(mountImage, "mountImage");
@@ -88,10 +88,10 @@ public static class ProsperoSiArchive
 			}
 		}
 		byte[] pfsImageXml2 = (includePfsImageXml ? Encoding.UTF8.GetBytes(BuildPfsImageXml(pfsImageXml, warnings, cancellationToken, progressLogger)) : null);
-		return WriteZip(BuildMembers(pfsImageXml.ContentId, pfsImageXml2, playGoChunkDat, napsMeta18, napsMeta19, null, mountImage));
+		return WriteZip(BuildMembers(pfsImageXml.ContentId, pfsImageXml2, playGoChunkDat, napsMeta18, napsMeta19, null, mountImage), memberTime);
 	}
 
-	public static byte[] BuildDebugSiSegment(ProsperoPfsImageXmlOptions pfsImageXml, byte[]? playGoChunkDat, Stream mountImage, long innerImageSize = 0L, ICollection<string>? warnings = null, byte[]? napsMeta18 = null, bool includePfsImageXml = true, IReadOnlyList<(string Path, long Size)>? contentFiles = null, ProsperoPs5InnerImageResult? innerImage = null, IProsperoNapsIntegrityProvider? integrityProvider = null, byte[]? pfsImageKey = null, byte[]? pfsImageSeed = null, CancellationToken cancellationToken = default(CancellationToken), Action<string>? progressLogger = null, byte[]? precomputedPlayGoChunkCrc = null)
+	public static byte[] BuildDebugSiSegment(ProsperoPfsImageXmlOptions pfsImageXml, byte[]? playGoChunkDat, Stream mountImage, long innerImageSize = 0L, ICollection<string>? warnings = null, byte[]? napsMeta18 = null, bool includePfsImageXml = true, IReadOnlyList<(string Path, long Size)>? contentFiles = null, ProsperoPs5InnerImageResult? innerImage = null, IProsperoNapsIntegrityProvider? integrityProvider = null, byte[]? pfsImageKey = null, byte[]? pfsImageSeed = null, CancellationToken cancellationToken = default(CancellationToken), Action<string>? progressLogger = null, byte[]? precomputedPlayGoChunkCrc = null, DateTime? memberTime = null)
 	{
 		ArgumentNullException.ThrowIfNull(pfsImageXml, "pfsImageXml");
 		ArgumentNullException.ThrowIfNull(mountImage, "mountImage");
@@ -151,13 +151,16 @@ public static class ProsperoSiArchive
 					mountImage.Position = position2;
 				}
 			}
-			return WriteZip(BuildMembers(pfsImageXml.ContentId, pfsImageXml2, playGoChunkDat, napsMeta18, napsMeta19, playGoChunkCrc));
+			return WriteZip(BuildMembers(pfsImageXml.ContentId, pfsImageXml2, playGoChunkDat, napsMeta18, napsMeta19, playGoChunkCrc), memberTime);
 		}
 	}
 
-	public static byte[] WriteZip(IReadOnlyList<ProsperoSiMember> members)
+	public static byte[] WriteZip(IReadOnlyList<ProsperoSiMember> members, DateTime? time = null)
 	{
 		ArgumentNullException.ThrowIfNull(members, "members");
+		DateTime dateTime = time?.ToUniversalTime() ?? new DateTime(1980, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		ushort dosTime = (ushort)((dateTime.Hour << 11) | (dateTime.Minute << 5) | (dateTime.Second / 2));
+		ushort dosDate = (ushort)((Math.Clamp(dateTime.Year, 1980, 2107) - 1980 << 9) | (dateTime.Month << 5) | dateTime.Day);
 		using MemoryStream memoryStream = new MemoryStream();
 		using BinaryWriter binaryWriter = new BinaryWriter(memoryStream, Encoding.ASCII, leaveOpen: true);
 		(uint, int, long)[] array = new (uint, int, long)[members.Count];
@@ -171,8 +174,8 @@ public static class ProsperoSiArchive
 			binaryWriter.Write((ushort)20);
 			binaryWriter.Write((ushort)0);
 			binaryWriter.Write((ushort)0);
-			binaryWriter.Write((ushort)0);
-			binaryWriter.Write((ushort)33);
+			binaryWriter.Write(dosTime);
+			binaryWriter.Write(dosDate);
 			binaryWriter.Write(num);
 			binaryWriter.Write((uint)prosperoSiMember.Content.Length);
 			binaryWriter.Write((uint)prosperoSiMember.Content.Length);
@@ -190,8 +193,8 @@ public static class ProsperoSiArchive
 			binaryWriter.Write((ushort)20);
 			binaryWriter.Write((ushort)0);
 			binaryWriter.Write((ushort)0);
-			binaryWriter.Write((ushort)0);
-			binaryWriter.Write((ushort)33);
+			binaryWriter.Write(dosTime);
+			binaryWriter.Write(dosDate);
 			binaryWriter.Write(array[j].Item1);
 			binaryWriter.Write((uint)array[j].Item2);
 			binaryWriter.Write((uint)array[j].Item2);

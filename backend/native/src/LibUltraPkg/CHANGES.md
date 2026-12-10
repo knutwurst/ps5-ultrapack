@@ -139,6 +139,18 @@ Found by three independent reviews of the fork; each has a regression test in `.
   2 for upgradable, 1 for demo, 3 for standard. `ProsperoLicenseRequest.ApplicationDrmType` is new.
 - **pfs-version.dat.** Always written from param.json's contentVersion (10 bytes, `NN.NNN.NNN`); a
   file of that name in the source is replaced.
+- **Build time.** `ProsperoBuildOptions.CreationTime` (new) sets pubtools.creationDate and the DOS
+  time of every SI archive member, as official packages carry the build time. Without it (the tool's
+  `--deterministic`) both keep their fixed values.
+- **Inner metadata start.** The inner metadata starts 4 MiB after the data end rounded down to
+  256 KiB. It started 60 blocks after the data end rounded up, which is the same place unless the data
+  ends exactly on a 256 KiB boundary.
+- **Scenario images.** `playgo-scenarioNN.png` and `.dds` from the source go into the CNT; the
+  generated placeholders only fill scenarios without an image.
+- **Strict switch (console test, off by default).** `SourceHooks.StrictOfficial` writes 0xFF into the
+  direct block pointers 1 to 11 of the inode-table dinode when the table spans more than one block,
+  leaves the game and target digests empty for an application, and sets the NON_GAME content flag
+  when param.json's applicationCategoryType has bits above 0xFFFF.
 
 ## Deliberate differences from official packages
 
@@ -153,6 +165,10 @@ Found by three independent reviews of the fork; each has a regression test in `.
   Ukrainian.
 - Program files of a retail dump get the retail bit (byte 0x0B); without it a retail dump does not
   start. Modules in `fakelib/` are taken over byte for byte.
+- Outside `--deterministic` the outer seed is random; loudnessSnd0 is copied from the source; the SI
+  archive carries playgo-scenario.json and naps_meta_304 too; DDS pixels come from our own encoder on
+  systems other than Windows; a source `.dds` and PNGs whose sides are not multiples of 4 are accepted.
+- Localized `pic2_NN.png` is not converted to DDS: the entry ids are not known.
 
 ## Removed
 

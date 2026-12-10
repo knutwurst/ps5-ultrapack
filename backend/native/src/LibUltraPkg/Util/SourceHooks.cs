@@ -20,6 +20,8 @@ public static class SourceHooks
 
 	public static Func<object, object?>? PlayGo;
 
+	public static bool StrictOfficial;
+
 	private static readonly string[] JunkNames =
 	{
 		".ds_store", ".localized", ".lsoverride", ".apdisk", ".volumeicon.icns", "icon\r",
