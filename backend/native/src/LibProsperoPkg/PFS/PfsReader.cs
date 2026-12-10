@@ -353,10 +353,10 @@ public class PfsReader
 			long num4 = num3;
 			reader.Read(num3, sectorBuf, 0, sectorBuf.Length);
 			sectorStream.Position = 0L;
-			PfsDirent dirent;
-			for (; num4 < num3 + hdr.BlockSize; num4 += dirent.EntSize)
+			while (num4 < num3 + hdr.BlockSize)
 			{
-				dirent = PfsDirent.ReadFromStream(sectorStream);
+				// one dirent per entry: each closure below keeps its own
+				PfsDirent dirent = PfsDirent.ReadFromStream(sectorStream);
 				if (dirent.EntSize == 0)
 				{
 					break;
@@ -370,6 +370,7 @@ public class PfsReader
 					list.Add(() => LoadDir(dirent.InodeNumber, ret, dirent.Name));
 					break;
 				}
+				num4 += dirent.EntSize;
 			}
 		}
 		foreach (Func<Dir> item in list)
