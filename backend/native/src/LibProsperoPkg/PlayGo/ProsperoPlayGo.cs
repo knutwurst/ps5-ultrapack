@@ -1092,7 +1092,7 @@ public static class ProsperoPlayGo
 					int index = list4.Count - 1;
 					List<ChunkExtent> list5 = result;
 					List<ChunkExtent> list6 = result;
-					list4[index] = list5[list5.Count - 1] with { Size = checked(list6[list6.Count - 1].Size + end - cursor) };
+					list4[index] = list5[list5.Count - 1] with { Size = checked(list6[unchecked(list6.Count - 1)].Size + end - cursor) };
 					goto IL_0125;
 				}
 			}

@@ -95,8 +95,7 @@ public static class ProsperoPublisherPprBuilder
 		long timestampSeconds = new DateTimeOffset(options.TimeStamp.ToUniversalTime()).ToUnixTimeSeconds();
 		byte[] ekpfs = ProsperoPfsKeys.DeriveEkpfs(options.ContentId, options.Passcode);
 		action(options.EncryptOuterPfs ? "Building and encrypting the data-first outer PFS..." : "Building the plaintext data-first outer PFS (AES-XTS disabled)...");
-		ProsperoOuterPackageFileResult prosperoOuterPackageFileResult = ProsperoOuterPfsBuilder.BuildForPackageToFile(new _003C_003Ez__ReadOnlyArray<ProsperoOuterFileSource>(new ProsperoOuterFileSource[2]
-		{
+		ProsperoOuterPackageFileResult prosperoOuterPackageFileResult = ProsperoOuterPfsBuilder.BuildForPackageToFile([
 			new ProsperoOuterFileSource
 			{
 				Name = "pfs_image.dat",
@@ -110,7 +109,7 @@ public static class ProsperoPublisherPprBuilder
 				Path = text4,
 				Signed = true
 			}
-		}), new ProsperoOuterPfsBuildParameters
+		], new ProsperoOuterPfsBuildParameters
 		{
 			Seed = array,
 			TimestampSeconds = timestampSeconds,

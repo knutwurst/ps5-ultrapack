@@ -1379,7 +1379,7 @@ public static class ProsperoPackageArchive
 		Gp5Project.WriteTo(gp5Project, path);
 		progress?.Invoke(100);
 		fileExported?.Invoke(text);
-		return first.Concat(new _003C_003Ez__ReadOnlySingleElementList<string>(text)).ToArray();
+		return first.Concat([text]).ToArray();
 	}
 
 	private static string? TryReadExportedEntitlementKey(string outputDirectory)

@@ -126,10 +126,7 @@ public static class ProsperoDdsEncoder
 			if (!File.Exists(text4))
 			{
 				string text7 = $"Publisher DDS encoder failed with exit code {process.ExitCode}: ";
-				_003C_003Ey__InlineArray2<string> buffer = default;
-				buffer[0] = text5.Trim();
-				buffer[1] = text6.Trim();
-				throw new InvalidDataException(text7 + string.Join(" ", (ReadOnlySpan<string?>)buffer).Trim());
+				throw new InvalidDataException(text7 + string.Join(" ", text5.Trim(), text6.Trim()).Trim());
 			}
 			byte[] array = File.ReadAllBytes(text4);
 			if (array.Length < 148 || array[0] != 68 || array[1] != 68 || array[2] != 83 || array[3] != 32 || BitConverter.ToUInt32(array, 128) != 98)

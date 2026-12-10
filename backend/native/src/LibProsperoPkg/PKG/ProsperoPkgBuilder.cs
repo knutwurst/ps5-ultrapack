@@ -880,8 +880,7 @@ public static class ProsperoPkgBuilder
 				props.CancellationToken.ThrowIfCancellationRequested();
 				stopwatch.Restart();
 				log(flag ? "[stage 3/5] Building plaintext/no-auth outer PFS..." : "[stage 3/5] Building and AES-XTS encrypting outer PFS...");
-				prosperoOuterPackageFileResult = ProsperoOuterPfsBuilder.BuildForPackageToFile(new _003C_003Ez__ReadOnlyArray<ProsperoOuterFileSource>(new ProsperoOuterFileSource[2]
-				{
+				prosperoOuterPackageFileResult = ProsperoOuterPfsBuilder.BuildForPackageToFile([
 					new ProsperoOuterFileSource
 					{
 						Name = "pfs_image.dat",
@@ -898,7 +897,7 @@ public static class ProsperoPkgBuilder
 						Path = path,
 						Signed = true
 					}
-				}), new ProsperoOuterPfsBuildParameters
+				], new ProsperoOuterPfsBuildParameters
 				{
 					TimestampSeconds = num,
 					TimestampNanoseconds = 0u,

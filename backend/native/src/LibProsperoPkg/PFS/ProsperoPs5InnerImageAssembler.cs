@@ -2602,11 +2602,10 @@ public sealed class ProsperoPs5InnerImageAssembler
 			}
 			if (flag)
 			{
-				PhysicalCopyExtent[] ranges = PhysicalLayoutStream.Normalize(layout.Extents.Concat(new _003C_003Ez__ReadOnlyArray<PhysicalCopyExtent>(new PhysicalCopyExtent[2]
-				{
+				PhysicalCopyExtent[] ranges = PhysicalLayoutStream.Normalize(layout.Extents.Concat([
 					new PhysicalCopyExtent(num2, blockInfoOnDisk, array.Length),
 					new PhysicalCopyExtent(num3, metadataOnDisk, compressedMeta.LongLength)
-				})), num4, imageLength);
+				]), num4, imageLength);
 				long finalLength = imageLength;
 				imageFactory = () => new PhysicalLayoutStream(BuildFileIO.Open(outputPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.RandomAccess), ranges, finalLength);
 				if (deferLayout)

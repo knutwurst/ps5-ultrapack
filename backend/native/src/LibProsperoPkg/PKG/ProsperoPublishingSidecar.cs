@@ -179,13 +179,12 @@ public static class ProsperoPublishingSidecar
 			IEnumerable<string> enumerable = list.Select(((string Path, byte[] Data) output) => output.Path);
 			if (flag)
 			{
-				enumerable = enumerable.Concat(new _003C_003Ez__ReadOnlyArray<string>(new string[4]
-				{
+				enumerable = enumerable.Concat([
 					Path.Combine(fullPath, "retail_fih_request.sha3"),
 					Path.Combine(fullPath, "retail_fih_finalization.bin"),
 					Path.Combine(fullPath, "retail_cnt_request.sha3"),
 					Path.Combine(fullPath, "retail_cnt_authentication.bin")
-				}));
+				]);
 			}
 			string text = enumerable.FirstOrDefault(File.Exists);
 			if (text != null)

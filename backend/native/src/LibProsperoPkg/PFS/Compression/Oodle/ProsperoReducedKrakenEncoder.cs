@@ -516,15 +516,7 @@ internal static class ProsperoReducedKrakenEncoder
 		string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
 		if (!string.IsNullOrWhiteSpace(folderPath))
 		{
-			_003C_003Ey__InlineArray7<string> buffer = default;
-			buffer[0] = folderPath;
-			buffer[1] = "SCE";
-			buffer[2] = "Prospero";
-			buffer[3] = "Tools";
-			buffer[4] = "Publishing Tools";
-			buffer[5] = "bin";
-			buffer[6] = "libScePubTools.dll";
-			yield return Path.Combine(buffer);
+			yield return Path.Combine(folderPath, "SCE", "Prospero", "Tools", "Publishing Tools", "bin", "libScePubTools.dll");
 		}
 	}
 }

@@ -772,7 +772,7 @@ public static class ProsperoNapsImage
 		{
 			Spans = list2,
 			Files = list,
-			UncompressedSize = checked((long)fileOffsets[fileOffsets.Count - 1].UncompressedOffsetStart)
+			UncompressedSize = checked((long)fileOffsets[unchecked(fileOffsets.Count - 1)].UncompressedOffsetStart)
 		};
 	}
 

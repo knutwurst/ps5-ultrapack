@@ -122,8 +122,7 @@ public static class ProsperoAprImageBuilder
 		}
 		byte[] ekpfs = (options.EncryptOuterPfs ? ProsperoPfsKeys.DeriveEkpfs(options.ContentId, options.Passcode) : null);
 		action(options.EncryptOuterPfs ? "Building and encrypting the APR carrier outer PFS..." : "Building the plaintext APR carrier outer PFS...");
-		ProsperoOuterPackageFileResult prosperoOuterPackageFileResult = ProsperoOuterPfsBuilder.BuildForPackageToFile(new _003C_003Ez__ReadOnlyArray<ProsperoOuterFileSource>(new ProsperoOuterFileSource[2]
-		{
+		ProsperoOuterPackageFileResult prosperoOuterPackageFileResult = ProsperoOuterPfsBuilder.BuildForPackageToFile([
 			new ProsperoOuterFileSource
 			{
 				Name = "pfs_image.dat",
@@ -137,7 +136,7 @@ public static class ProsperoAprImageBuilder
 				Path = text3,
 				Signed = true
 			}
-		}), new ProsperoOuterPfsBuildParameters
+		], new ProsperoOuterPfsBuildParameters
 		{
 			Seed = array,
 			TimestampSeconds = num,
@@ -270,8 +269,7 @@ public static class ProsperoAprImageBuilder
 			}
 			ValidateLogicalImage(text2, a53BuildState.MetadataBase);
 			action("Rebuilding the plaintext outer PFS over the final signed NAPS layout...");
-			ProsperoOuterPackageFileResult prosperoOuterPackageFileResult = ProsperoOuterPfsBuilder.BuildForPackageToFile(new _003C_003Ez__ReadOnlyArray<ProsperoOuterFileSource>(new ProsperoOuterFileSource[2]
-			{
+			ProsperoOuterPackageFileResult prosperoOuterPackageFileResult = ProsperoOuterPfsBuilder.BuildForPackageToFile([
 				new ProsperoOuterFileSource
 				{
 					Name = "pfs_image.dat",
@@ -285,7 +283,7 @@ public static class ProsperoAprImageBuilder
 					Path = text6,
 					Signed = true
 				}
-			}), new ProsperoOuterPfsBuildParameters
+			], new ProsperoOuterPfsBuildParameters
 			{
 				Seed = array2,
 				TimestampSeconds = a53BuildState.TimestampSeconds,
