@@ -276,7 +276,6 @@ def build(src_dir: Path, out_dir: Path,
           title: str = "",
           version: str = "01.000.000",
           passcode: str = "0" * 32,
-          inner_mode: str = "kraken",           # "none" | "zlib" | "kraken"
           kraken_backend: str = "builtin",      # "automatic" | "builtin" | "publishingtools" | "uncompressed"
           publishing_tools_dll: Optional[str] = None,
           deterministic: bool = False,
@@ -303,7 +302,6 @@ def build(src_dir: Path, out_dir: Path,
         "--title-id", title_id,
         "--version", version,
         "--passcode", passcode,
-        "--mode", inner_mode,
         "--kraken-backend", kraken_backend,
     ]
     if title:

@@ -382,20 +382,9 @@ def test_negative_missing_eboot(r: Runner):
                          "--title-id", "PPSA99099",
                          "--fpkg-inner", "none", "--fpkg-kraken-backend", "builtin"])
     pkg = next(out.glob("*.pkg"), None)
-    r.check("negative.missing-eboot.exit",
-            rc == 3 and pkg is not None and "[FPKG-INVALID]" in log and "[SUCCESS]" not in log,
-            f"rc=3, {pkg.name if pkg else ''} kept, the job failed its checks",
-            f"rc={rc}, pkg={pkg}; last log: " + log[-300:])
-    r.check("negative.missing-eboot.validate-flags-it",
-            "[FAIL]" in log and "inner.eboot" in log and "eboot.bin not present in inner PFS" in log
-            and re.search(r"summary: \d+ passed, \d+ warned, 1 failed", log) is not None,
-            "auto-validate reported the missing eboot as its single failure",
-            "auto-validate did not flag it: " + "\n".join(x for x in log.splitlines() if "[FAIL]" in x or "summary:" in x))
-    r.check("synth.auto-stage.ok",
-            "[stage] mirrored source into" in log and "[warn] source auto-stage failed" not in log,
-            "source staged (icon0.png converted to DDS, no auto-stage fallback)",
-            "staging line missing or auto-stage fallback hit: "
-            + "\n".join(x for x in log.splitlines() if "[stage]" in x or "[warn]" in x or "[icon]" in x))
+    r.check("negative.missing-eboot.refused",
+            rc != 0 and pkg is None and "no eboot.bin" in log and "[SUCCESS]" not in log,
+            "refused before anything was built", f"rc={rc}, pkg={pkg}; last log: " + log[-300:])
 
 
 def test_upgradable_gets_license(r: Runner):
@@ -783,7 +772,7 @@ def test_sidecars_never_in_the_package(r: Runner):
     src = r.work / "sidecar_src"; out = r.work / "sidecar_out"
     shutil.rmtree(src, ignore_errors=True); shutil.copytree(fetch_hbt(r.work / "hbt"), src)
     shutil.rmtree(out, ignore_errors=True); out.mkdir()
-    for rel in ("._eboot.bin", "sce_sys/._param.json", "sce_sys/._icon0.png", ".DS_Store"):
+    for rel in ("._eboot.bin", "sce_sys/._param.json", "sce_sys/._icon0.png", ".DS_Store", "Thumbs.db"):
         (src / rel).write_bytes(b"\x00\x05\x16\x07" + b"\x00" * 60)
     rc, log = r.run_tool(["build", str(src), str(out), "--stage-in-place",
                           "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099",
@@ -795,6 +784,8 @@ def test_sidecars_never_in_the_package(r: Runner):
     names = [e["path"] for e in json.loads(listing).get("entries", [])] if rc == 0 else []
     junk = [n for n in names if n.rsplit("/", 1)[-1].startswith("._") or n.endswith(".DS_Store")]
     r.check("sidecars.not-in-package", rc == 0 and names and not junk, f"{len(names)} entries, no junk", str(junk))
+    r.check("sidecars.reported", "[junk] left out 5 OS file(s)" in log, "the build names what it leaves out",
+            "\n".join(l for l in log.splitlines() if "junk" in l.lower())[:300])
     shutil.rmtree(src, ignore_errors=True); shutil.rmtree(out, ignore_errors=True)
 
 
@@ -1283,6 +1274,31 @@ def _ue_build(r: Runner, src: Path, *extra: str) -> tuple[int, str, Path]:
     return rc, log, out
 
 
+def test_rebuild_matches_first_build(r: Runner):
+    sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+    rule = lambda n: f'+CustomChunkMapping=(Pattern="game/content/paks/pakchunk{n}-ps5.pak",ChunkId={n},Type=Main)\n'
+    made = []
+    try:
+        for n in (1, 3, 100):
+            src = _ue_game(r, f"ue_rb{n}", sec + "".join(rule(k) for k in range(1, n)),
+                           {f"pakchunk{k}-ps5.pak": 300 + k for k in range(1, n)}); made.append(src)
+            pkgs = []
+            for step in range(3):
+                rc, log, out = _ue_build(r, src if step == 0 else pkgs[-1], "--deterministic")
+                made.append(out.with_name(f"{out.name}{step}"))
+                shutil.rmtree(made[-1], ignore_errors=True); out.rename(made[-1])
+                pkg = next(made[-1].glob("*.pkg"), None)
+                if rc != 0 or pkg is None:
+                    break
+                pkgs.append(pkg)
+            same = len(pkgs) == 3 and pkgs[0].read_bytes() == pkgs[1].read_bytes() == pkgs[2].read_bytes()
+            r.check(f"rebuild.same.{n}", same, f"{n} chunk(s): two rebuilds equal the first build byte for byte",
+                    f"built {len(pkgs)}; sizes {[p.stat().st_size for p in pkgs]} {log[-300:]}")
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_unreal_layout_guards(r: Runner):
     sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
     rule = lambda pak, n: f'+CustomChunkMapping=(Pattern="game/content/paks/{pak}",ChunkId={n},Type=Main)\n'
@@ -1366,7 +1382,7 @@ def test_non_ascii_names(r: Runner):
     import unicodedata
     names = {"data/café.txt": b"nfc", unicodedata.normalize("NFD", "data/thé.txt"): b"nfd",
              "data/ä.txt": b"A", "data/ö.txt": b"O", "data/日本/語.bin": os.urandom(70000),
-             "data/\U0001F600 smile.dat": b"emoji"}
+             "data/\U0001F600 smile.dat": b"emoji", "data/trail.txt ": b"trail", "data/ lead.txt": b"lead"}
     src = r.work / "names_utf8"; out = r.work / "names_utf8_out"; x = r.work / "names_utf8_x"
     for d in (src, out, x):
         shutil.rmtree(d, ignore_errors=True)
@@ -1387,8 +1403,69 @@ def test_non_ascii_names(r: Runner):
         rc, _ = r.run_tool(["extract-inner", str(pkg), str(x)])
         same = rc == 0 and all((x / rel).is_file() and (x / rel).read_bytes() == data for rel, data in names.items())
         r.check("names.utf8.extract", same, "every file back under its own name with its own bytes", f"rc={rc}")
+        spaced = [rel for rel in names if rel != rel.strip()]
+        members = r.work / "names_utf8_members.txt"
+        members.write_text("".join(f"{rel}\n" for rel in spaced), encoding="utf-8")
+        shutil.rmtree(x, ignore_errors=True)
+        rc, _ = r.run_tool(["extract-inner", str(pkg), str(x), "--members", str(members)])
+        same = rc == 0 and all((x / rel).is_file() and (x / rel).read_bytes() == names[rel] for rel in spaced)
+        r.check("names.spaces.members", same, "names with outer spaces extract by --members", f"rc={rc}")
+        members.unlink(missing_ok=True)
     finally:
         for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_extract_outer_default(r: Runner):
+    src = r.work / "outer_src"; out = r.work / "outer_out"; x = r.work / "outer_x"
+    for d in (src, out, x):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("outer.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            return
+        rc, log = r.run_tool(["extract-outer", str(pkg), str(x)])
+        files = [p for p in x.rglob("*") if p.is_file()]
+        r.check("outer.extract.default", rc == 0 and any(p.name == "pfs_image.dat" and p.stat().st_size > 0 for p in files),
+                "extract-outer without flags writes the outer files", f"rc={rc} files={[p.name for p in files]} {log[-200:]}")
+    finally:
+        for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_header_and_tail_damage(r: Runner):
+    src = r.work / "hdr_src"; out = r.work / "hdr_out"
+    for d in (src, out):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("hdr.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            return
+        good = pkg.read_bytes()
+        rc, _ = r.run_tool(["validate", str(pkg)])
+        r.check("hdr.clean", rc == 0, "the undamaged package validates", f"rc={rc}")
+        cnt = struct.unpack_from("<Q", good, 0x58)[0]
+        tail = good.rfind(b"PK\x03\x04", cnt)
+        spots = {"fih.0x4": 0x4, "fih.0x20": 0x20, "fih.0x40": 0x40, "fih.0x77": 0x77, "fih.0x100": 0x100,
+                 "si.data": tail + 30 + sum(struct.unpack_from("<HH", good, tail + 26)) + 2}
+        bad = out / "flipped.pkg"
+        for name, off in spots.items():
+            data = bytearray(good); data[off] ^= 0x01
+            bad.write_bytes(data)
+            rc, log = r.run_tool(["validate", str(bad)])
+            rc2, log2 = r.run_tool(["verify-blocks", str(bad)])
+            r.check(f"hdr.{name}", rc != 0 and rc2 != 0 and "damaged" in log and "damaged" in log2,
+                    f"a flip at 0x{off:X} fails validate and verify-blocks",
+                    f"validate rc={rc} verify-blocks rc={rc2} {log2[-200:]}")
+        bad.unlink(missing_ok=True)
+    finally:
+        for d in (src, out):
             shutil.rmtree(d, ignore_errors=True)
 
 
@@ -1495,6 +1572,49 @@ def test_empty_folders_extracted(r: Runner):
                 and (x / "data" / "nested" / "empty_too").is_dir(), "a full extract recreates empty folders", log[-200:])
     finally:
         for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_build_refuses_invalid_games(r: Runner):
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099"]
+    cases = [
+        ("no-eboot", dict(with_eboot=False), [], "no eboot.bin"),
+        ("no-sce_sys", dict(with_icon=False, with_param=False), [], "no sce_sys/icon0.png"),
+        ("empty", dict(with_icon=False, with_param=False, with_eboot=False), [], "no eboot.bin"),
+        ("param-empty", dict(), [], "has no contentId"),
+        ("content-id", dict(), ["--content-id", "EP1234-PPSA12345_00-OTHERGAME0000000"], "differs from param.json"),
+        ("title-id", dict(), ["--title-id", "PPSA11111"], "differs from param.json"),
+        ("version", dict(), ["--version", "02.500.000"], "differs from param.json"),
+        ("title-id-format", dict(), ["--title-id", "PPSA9909X"], "is not four capital letters"),
+        ("level", dict(), ["--level", "99"], "from 0 to 13"),
+    ]
+    made = []
+    try:
+        for name, synth, extra, want in cases:
+            src = make_synth_folder(r.work / f"refuse_{name}", **synth); made.append(src)
+            if name == "param-empty":
+                (src / "sce_sys" / "param.json").write_text("{}")
+            out = r.work / f"refuse_{name}_out"; shutil.rmtree(out, ignore_errors=True); out.mkdir(); made.append(out)
+            argv = ["build", str(src), str(out), *ids, "--mode", "kraken"]
+            for k in range(0, len(extra), 2):
+                if extra[k] in argv:
+                    argv[argv.index(extra[k]) + 1] = extra[k + 1]
+                else:
+                    argv += extra[k:k + 2]
+            rc, log = r.run_tool(argv)
+            r.check(f"refuse.{name}", rc != 0 and want in log and not any(out.glob("*.pkg")) and "[inner]" not in log,
+                    f"refused early: {want}", f"rc={rc} {log[-250:]}")
+        src = r.work / "refuse_gen_param"; shutil.rmtree(src, ignore_errors=True)
+        shutil.copytree(fetch_hbt(r.work / "hbt"), src); made.append(src)
+        (src / "sce_sys" / "param.json").unlink()
+        out = r.work / "refuse_gen_param_out"; shutil.rmtree(out, ignore_errors=True); out.mkdir(); made.append(out)
+        rc, log = r.run_tool(["build", str(src), str(out), *ids, "--mode", "kraken"])
+        pkg = next(out.glob("*.pkg"), None)
+        rc2, v = r.run_tool(["validate", str(pkg)]) if pkg else (1, "")
+        r.check("refuse.generated-param-validates", rc == 0 and rc2 == 0 and "param.firmware" in v and "is not 0x" not in v,
+                "a generated param.json passes validate without the firmware warning", v[-300:])
+    finally:
+        for d in made:
             shutil.rmtree(d, ignore_errors=True)
 
 
@@ -2650,7 +2770,13 @@ def test_publishing_rules(r: Runner):
             "package: icon0.png 512x512 8-bit RGB non-interlaced, icon0.dds 512x512 BC7",
             f"icon0.png IHDR {ic[16:29].hex()} icon0.dds {dd[12:20].hex()}")
 
+    pg = x / "sce_sys" / "playgo-chunk.dat"
+    if pg.is_file():
+        pg.write_bytes(pg.read_bytes().replace(b"Chunk #0", b"Level #0"))
     rc, log, _ = build(x, "rules_pg_same")
+    r.check("rules.playgo.own-labels-not-generated", rc == 0 and "generated by an earlier build" not in log,
+            "a set with the game's own labels is not taken for a generated one",
+            "\n".join(l for l in log.splitlines() if "[playgo]" in l) or log[-300:])
     r.check("rules.playgo.matching-set-kept", rc == 0 and "[playgo] prepared set matches the packed files" in log,
             "a set that describes the packed files is kept",
             "\n".join(l for l in log.splitlines() if "[playgo]" in l) or log[-300:])
@@ -2801,10 +2927,14 @@ def main():
         ("unreal config syntax",            test_unreal_config_syntax),
         ("unreal layout guards",            test_unreal_layout_guards),
         ("unpackable names refused",        test_unpackable_names),
+        ("header and tail damage",          test_header_and_tail_damage),
+        ("rebuild matches first build",     test_rebuild_matches_first_build),
+        ("extract-outer default",            test_extract_outer_default),
         ("non-ASCII names round trip",      test_non_ascii_names),
         ("damaged blocks refused",          test_damaged_blocks_refused),
         ("cut packages refused",            test_cut_package_refused),
         ("empty folders extracted",         test_empty_folders_extracted),
+        ("build refuses invalid games",     test_build_refuses_invalid_games),
         ("unreal tiny chunks",              test_unreal_tiny_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),

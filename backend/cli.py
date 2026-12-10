@@ -3146,12 +3146,7 @@ def main() -> None:
     parser.add_argument("--fpkg-passcode", type=str, default="0"*32,
                         help="fPKG build/extract: 32-char passcode (default 32 zeroes).")
     parser.add_argument("--fpkg-inner", type=str, default="kraken",
-                        choices=("none", "zlib", "kraken"),
-                        help="fPKG build: extra codec layer over the whole inner image (every "
-                             "file is Kraken-packed regardless): 'kraken' (block-level Kraken "
-                             "layer; the configuration verified to launch on a retail PS5, "
-                             "default), 'none' (no extra layer, console-untested), 'zlib' "
-                             "(legacy PFSC layer).")
+                        choices=("none", "zlib", "kraken"), help=argparse.SUPPRESS)
     parser.add_argument("--fpkg-kraken-backend", type=str, default="builtin",
                         choices=("automatic", "builtin", "publishingtools", "uncompressed"),
                         help="fPKG build: Kraken encoder policy. Default 'builtin' (pure "
@@ -3824,7 +3819,7 @@ def main() -> None:
                      f"HDR flag {args.fpkg_hdr_flag}, "
                      f"PlayGo {'regenerate' if args.fpkg_regen_playgo else 'auto'}, "
                      f"fake-sign {'off' if args.fpkg_no_fake_sign else 'on'}")
-            print(f"[INFO] fPKG build ({args.fpkg_inner}, {args.fpkg_kraken_backend}, level {args.pkg_level}; {_opts}): "
+            print(f"[INFO] fPKG build ({args.fpkg_kraken_backend}, level {args.pkg_level}; {_opts}): "
                   f"{build_src} -> {out_dir}   [temp: {fpkg_temp}]", flush=True)
             try:
                 import zstd_packs as _zp
@@ -3872,7 +3867,6 @@ def main() -> None:
                                  title=ident["title"],
                                  version=ident["version"],
                                  passcode=args.fpkg_passcode,
-                                 inner_mode=args.fpkg_inner,
                                  kraken_backend=args.fpkg_kraken_backend,
                                  publishing_tools_dll=args.fpkg_pubtools_dll,
                                  deterministic=bool(args.fpkg_deterministic),

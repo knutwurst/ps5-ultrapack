@@ -101,7 +101,7 @@ internal static partial class Program
         Console.WriteLine("  ps4-sfo <ps4.pkg> --set KEY=VALUE [--set ...] [--undo FILE]  (change param.sfo values in place)");
         Console.WriteLine("  ps4-rebind <update.pkg> <base.pkg> [--undo FILE]  (point an update at a changed base again)");
         Console.WriteLine("      Copies the base's content and game digest into the update; restore with ps4-keystone --restore.");
-        Console.WriteLine("  extract-outer <pkg> <out-dir> [--passcode P]     [--decompress|--no-decompress]");
+        Console.WriteLine("  extract-outer <pkg> <out-dir> [--passcode P]     [--no-decompress|--decompress]  (default: stored bytes)");
         Console.WriteLine("  validate      <pkg> [--passcode P] [--temp DIR]  [--json]   (reads the package in place; --temp only");
         Console.WriteLine("                                                             holds the lifted sce_sys entries for a moment)");
         Console.WriteLine("      Diagnostic checklist: header magic + fields, CNT wrap, PFS bounds,");
@@ -115,7 +115,7 @@ internal static partial class Program
         Console.WriteLine("      --title      <text>          (written to param.json if generated)");
         Console.WriteLine("      --version    <NN.NNN.NNN>    (default 01.000.000)");
         Console.WriteLine("      --passcode   <32-char>       (default 32 zeros)");
-        Console.WriteLine("      --mode       none|zlib|kraken   inner-image codec (default none)");
+        Console.WriteLine("      --mode       kraken           no effect, kept for old callers (see --kraken-backend)");
         Console.WriteLine("      --kraken-backend automatic|builtin|publishingtools|uncompressed (default builtin)");
         Console.WriteLine("      --pubtools-dll <path>        libScePubTools.dll for kraken/publishingtools");
         Console.WriteLine("      --deterministic              byte-reproducible build");
@@ -256,7 +256,7 @@ internal static partial class Program
         if (args.Length < 3) return Bad("extract needs <pkg> <out-dir>");
         var pkg = args[1]; var outDir = args[2];
         string passcode = new string('0', 32);
-        bool decompress = true;
+        bool decompress = inner;
         bool json = false;
         bool mergeCnt = true;   // for extract-inner: also drop param.json/icon0/playgo-* into sce_sys/
         string? membersFile = null;
@@ -468,7 +468,7 @@ internal static partial class Program
     // rejects what the library rejects: empty, '.', '..' segments
     static string SafeRelative(string rel)
     {
-        var norm = rel.Replace('\\', '/').Trim().Trim('/');
+        var norm = rel.Replace('\\', '/').Trim('/');
         if (norm.Length == 0 || norm.Split('/').Any(p => p.Length == 0 || p == "." || p == ".."))
             throw new InvalidDataException("unsafe package path: " + rel);
         return norm;
@@ -564,7 +564,7 @@ internal static partial class Program
         var wanted = new List<string>();
         foreach (var raw in File.ReadAllLines(membersFile, System.Text.Encoding.UTF8))
         {
-            var m = raw.Replace('\\', '/').Trim().Trim('/');
+            var m = raw.TrimEnd('\r', '\n').Replace('\\', '/').Trim('/');
             if (m.Length > 0 && !wanted.Contains(m)) wanted.Add(m);
         }
         if (wanted.Count == 0) return Bad("--members file lists no paths");
@@ -716,8 +716,21 @@ internal static partial class Program
             if (tailBad) Fail("package.tail", tailNote!);
             else if (tailNote != null) Warn("package.tail", tailNote);
             else Ok("package.tail", "the SI archive after the CNT is complete and ends the file");
+            if (!tailBad && tailNote == null)
+            {
+                var si = SiArchiveIssue(pkg);
+                if (si != null) Fail("package.si", si);
+                else Ok("package.si", "every SI archive entry matches its CRC");
+            }
         }
         catch (Exception ex) { Fail("package.tail", "check threw: " + ex.Message); }
+        try
+        {
+            var hd = HeaderDigestIssues(pkg);
+            if (hd.Count > 0) Fail("header.digests", string.Join("; ", hd));
+            else Ok("header.digests", "the FIH and CNT headers match the digests the CNT header records");
+        }
+        catch (Exception ex) { Fail("header.digests", "check threw: " + ex.Message); }
 
         // Content id format
         var cidRe = new System.Text.RegularExpressions.Regex("^[A-Z]{2}[0-9]{4}-[A-Z]{4}[0-9]{5}_00-[A-Z0-9]{16}$");
@@ -1508,6 +1521,7 @@ internal static partial class Program
         if (args.Length < 3) return Bad("build needs <src-dir> <out-dir>");
         bool autoFakeSign = true;         // fake-sign raw ELFs in source before build (idempotent)
         bool playGoChunksExplicit = false;
+        bool versionExplicit = false;
         bool retailNormalize = true;  // make a standard retail source console-launchable
         // upgradable source: standard like every other fPKG builder; the env var lets a test build pick keep
         string upgradableDrm = (Environment.GetEnvironmentVariable("ULTRAPACK_UPGRADABLE_DRM") ?? "standard").ToLowerInvariant() is "keep" ? "keep" : "standard";
@@ -1556,9 +1570,18 @@ internal static partial class Program
                     consumeSource = true;
                     break;
                 case "--content-id": opts.ContentId = Need(args, ref i, a); break;
-                case "--title-id": opts.TitleId = Need(args, ref i, a); break;
+                case "--title-id":
+                    opts.TitleId = Need(args, ref i, a);
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(opts.TitleId, "^[A-Z]{4}[0-9]{5}$"))
+                        throw new ArgumentException($"--title-id {opts.TitleId} is not four capital letters and five digits");
+                    break;
                 case "--title": opts.Title = Need(args, ref i, a); break;
-                case "--version": opts.Version = Need(args, ref i, a); break;
+                case "--version":
+                    opts.Version = Need(args, ref i, a);
+                    if (!ProsperoContentVersion.TryParse(opts.Version, out _))
+                        throw new ArgumentException($"--version {opts.Version} is not NN.NNN or NN.NNN.NNN");
+                    versionExplicit = true;
+                    break;
                 case "--passcode": opts.Passcode = Need(args, ref i, a); break;
                 case "--mode":
                 {
@@ -1570,6 +1593,8 @@ internal static partial class Program
                         "kraken" => ProsperoInnerCompression.Kraken,
                         _ => throw new ArgumentException($"unknown --mode: {v}")
                     };
+                    if (opts.InnerCompression != ProsperoInnerCompression.Kraken)
+                        Console.Error.WriteLine($"[warn] --mode {v} has no effect: the image is Kraken-compressed; --kraken-backend uncompressed builds it uncompressed");
                     break;
                 }
                 case "--kraken-backend":
@@ -1610,9 +1635,8 @@ internal static partial class Program
                 case "--level":
                 {
                     var v = Need(args, ref i, a);
-                    if (!int.TryParse(v, out int lvl)) throw new ArgumentException("--level needs an integer");
-                    // the only place our 0..13 meets the library's Oodle scale: Kraken -4..9, the legacy zlib path 0..9
-                    level = Math.Clamp(lvl, 0, 13);
+                    if (!int.TryParse(v, out int lvl) || lvl < 0 || lvl > 13) throw new ArgumentException("--level needs a whole number from 0 to 13");
+                    level = lvl;
                     int libLevel = level.Value - 4;
                     opts.KrakenCompressionLevel = libLevel;
                     opts.LegacyZlibCompressionLevel = Math.Clamp(libLevel, 0, 9);
@@ -1747,12 +1771,12 @@ internal static partial class Program
         // engine never mounts those paks (console-verified). Only an explicit mapping raises the count
         bool pakChunksRaised = false;
         // the game's own set from the dump is what the console expects: never replaced for the mapping
-        bool sourceSetIsOwn = false;
+        bool sourceSetIsOwn = false, sourceSetGenerated = false;
         try
         {
             var pgSrc = Path.Combine(srcSceSys, "playgo-chunk.dat");
-            sourceSetIsOwn = detectedPlayGoChunks > 0 && !regenPlayGo && File.Exists(pgSrc)
-                             && !LooksGeneratedPlayGo(File.ReadAllBytes(pgSrc));
+            sourceSetGenerated = detectedPlayGoChunks > 0 && File.Exists(pgSrc) && LooksGeneratedPlayGo(File.ReadAllBytes(pgSrc));
+            sourceSetIsOwn = detectedPlayGoChunks > 0 && !regenPlayGo && File.Exists(pgSrc) && !sourceSetGenerated;
             // the library keeps a source set's file assignments as bytes: ids above 255 would wrap
             var ficmSrc = Path.Combine(srcSceSys, "playgo-ficm.dat");
             if (sourceSetIsOwn && (detectedPlayGoChunks > 255
@@ -1845,7 +1869,7 @@ internal static partial class Program
                 };
                 if (!ok) playgoBad.Add(n + (n == "playgo-scenario.json" ? " (not valid scenario JSON)" : LooksLikeJsonText(b) ? " (is JSON text)" : LooksLikePlayGoHashTable(b) ? " (is a hash table)" : " (bad format)"));
             }
-            bool discardPlayGo = playgoPresent.Intersect(playgoCoreNames).Any() && (regenPlayGo || playgoBad.Count > 0 || playgoOutOfRange || pakChunksRaised);
+            bool discardPlayGo = playgoPresent.Intersect(playgoCoreNames).Any() && (regenPlayGo || playgoBad.Count > 0 || playgoOutOfRange || pakChunksRaised || sourceSetGenerated);
             if (discardPlayGo)
                 Console.Error.WriteLine(playgoBad.Count > 0
                     ? $"  [playgo] prepared set is CORRUPT — {string.Join(", ", playgoBad)}; discarding all {playgoPresent.Length} file(s) so LibUltraPkg regenerates a consistent {opts.PlayGoChunkCount}-chunk set"
@@ -1853,6 +1877,8 @@ internal static partial class Program
                     ? $"  [playgo] prepared set has fewer chunks than the game's pak files need; discarding it ({playgoPresent.Length} file(s)) so LibUltraPkg regenerates {opts.PlayGoChunkCount} chunk(s)"
                     : regenPlayGo
                     ? $"  [playgo] --regen-playgo: discarding prepared set ({playgoPresent.Length} file(s)); LibUltraPkg will regenerate {opts.PlayGoChunkCount} chunk(s)"
+                    : sourceSetGenerated
+                    ? $"  [playgo] the prepared set was generated by an earlier build; LibUltraPkg makes it anew ({opts.PlayGoChunkCount} chunk(s))"
                     : $"  [playgo] discarding prepared set ({playgoPresent.Length} file(s)); LibUltraPkg will regenerate {opts.PlayGoChunkCount} chunk(s)");
 
             // non-JSON sce_sys/*.json is a mislabeled dump leftover, drop it
@@ -1913,6 +1939,7 @@ internal static partial class Program
             // every failure here is fatal: a raw-source package misses license, signing, retail bit
             // except the DDS conversion, it runs last and is caught per icon
             {
+                ReportJunk(effectiveSource);
                 string tempRoot = string.IsNullOrEmpty(opts.TemporaryDirectory) ? Path.GetTempPath() : opts.TemporaryDirectory!;
                 if (stageInPlace)
                 {
@@ -2201,6 +2228,7 @@ internal static partial class Program
 
         Console.Error.WriteLine($"[info] build  {opts.SourceFolder} -> {opts.OutputFolder}  (inner={opts.InnerCompression}, backend={opts.KrakenBackend}, level={(level is int l ? l.ToString() : "default")} (library {opts.KrakenCompressionLevel}), workers={(opts.KrakenMaxDegreeOfParallelism == 0 ? $"auto ({Environment.ProcessorCount})" : opts.KrakenMaxDegreeOfParallelism.ToString())}, temp={opts.TemporaryDirectory ?? "$TMPDIR"}, chunks={opts.PlayGoChunkCount}, fake-sign={autoFakeSign}, retail-normalize={doRetailNormalize})");
         RefuseUnpackablePaths(opts.SourceFolder!);
+        RefuseInvalidGame(opts.SourceFolder!, opts, versionExplicit);
 
         // cleanup removes only what this build wrote; a .pkg the user drops in meanwhile stays
         string outFull = Path.GetFullPath(opts.OutputFolder);
@@ -2682,6 +2710,28 @@ internal static partial class Program
         return false;
     }
 
+    static void RefuseInvalidGame(string root, ProsperoBuildOptions opts, bool versionExplicit)
+    {
+        if (!File.Exists(Path.Combine(root, "eboot.bin")))
+            throw new InvalidDataException("the source has no eboot.bin at its top: the console has nothing to start; nothing was built");
+        if (!File.Exists(Path.Combine(root, "sce_sys", "icon0.png")))
+            throw new InvalidDataException("the source has no sce_sys/icon0.png: the installer refuses a package without it; nothing was built");
+        var pj = Path.Combine(root, "sce_sys", "param.json");
+        if (!File.Exists(pj)) return;
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(pj));
+        string? Str(string name) => doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out var v)
+                                    && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString() : null;
+        var cid = Str("contentId") ?? throw new InvalidDataException("sce_sys/param.json has no contentId; nothing was built");
+        var tid = Str("titleId") ?? throw new InvalidDataException("sce_sys/param.json has no titleId; nothing was built");
+        if (opts.ContentId != null && !string.Equals(cid, opts.ContentId, StringComparison.Ordinal))
+            throw new InvalidDataException($"--content-id {opts.ContentId} differs from param.json's {cid}; nothing was built");
+        if (opts.TitleId != null && !string.Equals(tid, opts.TitleId, StringComparison.Ordinal))
+            throw new InvalidDataException($"--title-id {opts.TitleId} differs from param.json's {tid}; nothing was built");
+        if (versionExplicit && Str("contentVersion") is string cv && opts.Version != null
+            && !string.Equals(ProsperoContentVersion.ParseOrDefault(cv).Canonical, ProsperoContentVersion.ParseOrDefault(opts.Version).Canonical, StringComparison.Ordinal))
+            throw new InvalidDataException($"--version {opts.Version} differs from param.json's contentVersion {cv}; nothing was built");
+    }
+
     static void RefuseUnpackablePaths(string root)
     {
         var seen = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -2697,6 +2747,25 @@ internal static partial class Program
                 throw new InvalidDataException($"'{other}' and '{rel}' differ only in letter case; a PS5 package cannot hold both");
             seen[key] = rel;
         }
+    }
+
+    static void ReportJunk(string root)
+    {
+        var junk = new List<string>();
+        var dirs = new Stack<string>();
+        dirs.Push(root);
+        while (dirs.Count > 0)
+        {
+            var dir = dirs.Pop();
+            foreach (var full in Directory.EnumerateFileSystemEntries(dir))
+            {
+                if (FsJunk.IsJunkName(Path.GetFileName(full))) junk.Add(Path.GetRelativePath(root, full).Replace('\\', '/'));
+                else if (Directory.Exists(full) && !IsSymlink(full)) dirs.Push(full);
+            }
+        }
+        if (junk.Count > 0)
+            Console.Error.WriteLine($"  [junk] left out {junk.Count} OS file(s) or folder(s) that have no place in a game: "
+                + string.Join(", ", junk.Order(StringComparer.Ordinal).Take(5)) + (junk.Count > 5 ? ", ..." : ""));
     }
 
     internal static (bool Bad, string? Note) PackageTail(string pkg)
@@ -2722,6 +2791,101 @@ internal static partial class Program
             return (true, "the SI archive after the CNT does not fill the rest of the file: the package is cut or extended");
         return (false, null);
     }
+
+    internal static List<string> HeaderDigestIssues(string pkg)
+    {
+        var issues = new List<string>();
+        using var fs = File.OpenRead(pkg);
+        var map = ProsperoPackageArchive.Inspect(fs);
+        if (map.FihOffset < 0 || map.CntOffset < 65536 || map.CntOffset + 4096 > fs.Length) return issues;
+        var fih = new byte[65536];
+        fs.Position = map.FihOffset;
+        fs.ReadExactly(fih);
+        var cnt = new byte[4096];
+        fs.Position = map.CntOffset;
+        fs.ReadExactly(cnt);
+        if (!ProsperoImageDigests.ComputeFixedInfoDigest(fih).AsSpan().SequenceEqual(cnt.AsSpan(1120, 32)))
+            issues.Add("the package header (FIH) does not match the digest its CNT header records: the package is damaged");
+        if (!ProsperoImageDigests.ComputePackageDigest(cnt).AsSpan().SequenceEqual(cnt.AsSpan(4064, 32)))
+            issues.Add("the CNT header does not match its own digest: the package is damaged");
+        return issues;
+    }
+
+    internal static string? SiArchiveIssue(string pkg)
+    {
+        using var fs = File.OpenRead(pkg);
+        var map = ProsperoPackageArchive.Inspect(fs);
+        long start = map.SupplementOffset;
+        if (map.SupplementSize < 22 + 30) return null;
+        var end = new byte[22];
+        fs.Position = fs.Length - 22;
+        fs.ReadExactly(end);
+        if (BP.ReadUInt32LittleEndian(end) != 0x06054B50u) return null;
+        int count = BP.ReadUInt16LittleEndian(end.AsSpan(10));
+        long cdSize = BP.ReadUInt32LittleEndian(end.AsSpan(12)), cdOffset = BP.ReadUInt32LittleEndian(end.AsSpan(16));
+        if (cdSize > 1 << 24) return "the SI archive's directory is implausibly large: the package is damaged";
+        var cd = new byte[cdSize];
+        fs.Position = start + cdOffset;
+        fs.ReadExactly(cd);
+        int at = 0;
+        for (int n = 0; n < count; n++)
+        {
+            if (at + 46 > cd.Length || BP.ReadUInt32LittleEndian(cd.AsSpan(at)) != 0x02014B50u)
+                return "the SI archive's directory does not add up: the package is damaged";
+            int method = BP.ReadUInt16LittleEndian(cd.AsSpan(at + 10));
+            uint crc = BP.ReadUInt32LittleEndian(cd.AsSpan(at + 16));
+            long csize = BP.ReadUInt32LittleEndian(cd.AsSpan(at + 20)), usize = BP.ReadUInt32LittleEndian(cd.AsSpan(at + 24));
+            int nlen = BP.ReadUInt16LittleEndian(cd.AsSpan(at + 28));
+            int skip = nlen + BP.ReadUInt16LittleEndian(cd.AsSpan(at + 30)) + BP.ReadUInt16LittleEndian(cd.AsSpan(at + 32));
+            long local = start + BP.ReadUInt32LittleEndian(cd.AsSpan(at + 42));
+            if (at + 46 + skip > cd.Length) return "the SI archive's directory does not add up: the package is damaged";
+            var name = cd.AsSpan(at + 46, nlen).ToArray();
+            string shown = System.Text.Encoding.UTF8.GetString(name);
+            var lh = new byte[30 + nlen];
+            if (local < start || local + lh.Length > start + cdOffset) return $"SI archive entry '{shown}' lies outside the archive: the package is damaged";
+            fs.Position = local;
+            fs.ReadExactly(lh);
+            bool descriptor = (BP.ReadUInt16LittleEndian(lh.AsSpan(6)) & 8) != 0;
+            if (BP.ReadUInt32LittleEndian(lh) != 0x04034B50u
+                || !lh.AsSpan(4, 10).SequenceEqual(cd.AsSpan(at + 6, 10))
+                || (!descriptor && !lh.AsSpan(14, 12).SequenceEqual(cd.AsSpan(at + 16, 12)))
+                || BP.ReadUInt16LittleEndian(lh.AsSpan(26)) != nlen
+                || !lh.AsSpan(30, nlen).SequenceEqual(name))
+                return $"SI archive entry '{shown}' has a local header that differs from its directory record: the package is damaged";
+            long data = local + 30 + nlen + BP.ReadUInt16LittleEndian(lh.AsSpan(28));
+            if (data + csize > start + cdOffset) return $"SI archive entry '{shown}' runs past its data: the package is damaged";
+            using var raw = new LibUltraPkg.Util.SubStream(fs, data, csize);
+            Stream body = method switch
+            {
+                0 => raw,
+                8 => new System.IO.Compression.DeflateStream(raw, System.IO.Compression.CompressionMode.Decompress),
+                _ => Stream.Null,
+            };
+            if (method is 0 or 8)
+            {
+                uint c = 0xFFFFFFFFu; long total = 0;
+                var buf = new byte[1 << 16];
+                try
+                {
+                    for (int k; (k = body.Read(buf, 0, buf.Length)) > 0; total += k)
+                        for (int i = 0; i < k; i++) c = Crc32Table[(c ^ buf[i]) & 0xFF] ^ (c >> 8);
+                }
+                catch (InvalidDataException) { return $"SI archive entry '{shown}' does not decompress: the package is damaged"; }
+                if ((c ^ 0xFFFFFFFFu) != crc || total != usize)
+                    return $"SI archive entry '{shown}' does not match its CRC: the package is damaged";
+            }
+            if (!ReferenceEquals(body, raw)) body.Dispose();
+            at += 46 + skip;
+        }
+        return at == cd.Length ? null : "the SI archive's directory does not add up: the package is damaged";
+    }
+
+    static readonly uint[] Crc32Table = Enumerable.Range(0, 256).Select(n =>
+    {
+        uint c = (uint)n;
+        for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        return c;
+    }).ToArray();
 
     static void RequireWholePackage(string pkg)
     {

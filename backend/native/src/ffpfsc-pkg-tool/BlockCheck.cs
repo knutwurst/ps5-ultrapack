@@ -29,6 +29,8 @@ static class BlockCheck
         var r = Run(args[1], passcode, p => { if (p != last) { last = p; Console.WriteLine($"[blocks] {p}%"); } });
         var (tailBad, tailNote) = PkgTool.Program.PackageTail(args[1]);
         if (tailBad) r.Other.Add(tailNote!);
+        else if (tailNote == null && PkgTool.Program.SiArchiveIssue(args[1]) is { } si) r.Other.Add(si);
+        r.Other.AddRange(PkgTool.Program.HeaderDigestIssues(args[1]));
         var doc = new Dictionary<string, object>
         {
             ["verified"] = r.Verified,
