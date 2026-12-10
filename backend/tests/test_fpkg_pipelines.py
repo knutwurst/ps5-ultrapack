@@ -526,7 +526,7 @@ def test_ampr_index_matches_the_package(r: Runner):
 def test_ampr_index_kept_for_lz4_packs(r: Runner):
     # a source already packed with LZ4 asset packs: the index lists the packed files, which are no
     # loose files any more; rebuilding it from the folder dropped them, so the game lost its data
-    sys.path.insert(0, str(BACKEND)); sys.path.insert(0, str(BACKEND / "ampr_pack"))
+    sys.path.insert(0, str(BACKEND))
     import lz4_packs, ps5_repair as _pr
     src = r.work / "ampr_lz4"; shutil.rmtree(src, ignore_errors=True)
     shutil.copytree(fetch_hbt(r.work / "hbt"), src)

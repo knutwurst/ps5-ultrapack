@@ -1,19 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2024-2026 Knutwurst, https://github.com/knutwurst/ps5-ultrapack
 # Additional terms under section 7 of the GPL apply, see the NOTICE file.
-"""LZ4 asset packs for AMPR games, read at runtime by drakmor's ampr_emu in fakelib/"""
+"""LZ4 asset packs for AMPR games (ampr_emu's pack format), read at runtime by ampr-emu-ng in fakelib/"""
 from __future__ import annotations
 
 import os
 import shutil
+import stat
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 _HERE = Path(__file__).resolve().parent
-_PACK_DIR = _HERE / "ampr_pack"
-if str(_PACK_DIR) not in sys.path:
-    sys.path.insert(0, str(_PACK_DIR))
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+
+import ampr_index  # noqa: E402
+import lz4_format  # noqa: E402
 
 AMPR_LIBRARY = "libSceAmpr"
 RUNTIME_NAME = "libSceAmpr.sprx"
@@ -126,32 +129,68 @@ def _bar(pct: int, label: str, started: float, done: int = 0) -> str:
 
 
 class _Progress:
-    """ampr_pack progress as the bar lines the GUI parses"""
+    """pack progress as the bar lines the GUI parses; a pass is one half of the job when halves=2"""
 
-    def __init__(self, log):
-        self.log, self.started, self.last = log, time.monotonic(), 0.0
+    def __init__(self, log, label: str, half: int = 0, halves: int = 1):
+        self.log, self.label, self.half, self.halves = log, label, half, halves
+        self.started, self.last = time.monotonic(), 0.0
 
-    def __call__(self, p) -> None:
+    def __call__(self, done: int, total: int, files_done: int | None = None, files_total: int | None = None) -> None:
         now = time.monotonic()
-        if now - self.last < 0.5 and p.phase not in ("complete",):
+        if now - self.last < 0.5 and done < total:
             return
         self.last = now
-        if p.phase == "packing" and p.logical_bytes_total:
-            pct = int(p.logical_bytes_done * 100 / p.logical_bytes_total)
-            done = p.logical_bytes_done
-            label = (f"LZ4 pack {p.logical_bytes_done / 1024 ** 3:.1f}/{p.logical_bytes_total / 1024 ** 3:.1f} GB"
-                     f" ({p.files_done}/{p.files_total} files)")
-        else:
-            pct, done = (0 if p.phase != "complete" else 99), 0
-            label = f"LZ4 {p.phase} ({p.files_done}/{p.files_total} files)"
+        part = done / total if total else 1.0
+        pct = int((self.half + part) * 100 / self.halves)
+        label = f"{self.label} {done / 1024 ** 3:.1f}/{total / 1024 ** 3:.1f} GB"
+        if files_total is not None:
+            label += f" ({files_done}/{files_total} files)"
         self.log(_bar(pct, label, self.started, done))
+
+
+# never removed by a pack job, whatever a profile says: the console or the runtime read them as files
+_PROTECTED_DIRS = {"mods", "save", "sce_module", "sce_sys", "system"}
+_PROTECTED_NAMES = {"ampr_assets.index", "ampr_assets.index.crc", "ampr_assets.index.runtime", "ampr_emu.index",
+                    "eboot.bin", "nptitle.dat", "param.sfo"}
+_PROTECTED_SUFFIXES = {".elf", ".prx", ".self", ".sprx"}
+
+
+def _protected(rel: str) -> bool:
+    parts = [p.lower() for p in PurePosixPath(rel).parts]
+    name = parts[-1] if parts else ""
+    return ((bool(parts) and parts[0] in _PROTECTED_DIRS) or name in _PROTECTED_NAMES
+            or PurePosixPath(name).suffix in _PROTECTED_SUFFIXES
+            or (name.startswith("ampr_assets-") and name.endswith(".pak")))
+
+
+def _remove_packed(arc, root: Path) -> None:
+    """the packed originals, once the packs were checked against them; emptied folders go too"""
+    root = root.resolve()
+    doomed = []
+    for rec in arc.packed:
+        p = lz4_format.safe_join(root, rec.rel)
+        st = p.lstat()
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            raise Lz4Error(f"{rec.rel} is not a regular file, so it is not removed")
+        if root not in p.resolve().parents or st.st_size != rec.size:
+            raise Lz4Error(f"{rec.rel} changed or leads out of the game folder")
+        doomed.append(p)
+    dirs = set()
+    for p in doomed:
+        p.unlink()
+        d = p.parent
+        while d != root and root in d.parents:
+            dirs.add(d)
+            d = d.parent
+    for d in sorted(dirs, key=lambda d: len(d.parts), reverse=True):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
 
 
 def pack_game(root: Path, *, profile: Path | None = None, workers: int = 0, log=print) -> dict:
     """in place, deletes the packed originals: root must be a copy the app may change"""
-    import ampr_pack
-    import build_ampr_index
-
     root = Path(root)
     if uses_ampr(root) is False:
         raise Lz4Error("this game does not load through AMPR (its eboot.bin does not import libSceAmpr), "
@@ -168,27 +207,29 @@ def pack_game(root: Path, *, profile: Path | None = None, workers: int = 0, log=
     shutil.copyfile(runtime_path(), old)
 
     index = root / INDEX_NAME
-    if build_ampr_index.build_index_local(root, index, False) != 0:
-        raise Lz4Error("could not build ampr_emu.index for the game")
+    try:
+        ampr_index.build(root, index, warn=lambda m: log(f"[WARN] AMPR index: {m}"))
+    except ampr_index.AmprIndexError as e:
+        raise Lz4Error(f"could not build ampr_emu.index for the game: {e}") from e
 
-    cfg_path = profile
     work = root.parent / f".{root.name}.lz4-work"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     try:
-        if cfg_path is None:
-            cfg_path = work / "profile.toml"
-            cfg_path.write_text(default_profile(root), encoding="utf-8")
-        config = ampr_pack.load_config(Path(cfg_path))
-        config.workers = max(1, min(256, workers or (os.cpu_count() or 4)))
+        try:
+            config = (lz4_format.load_profile(Path(profile)) if profile is not None
+                      else lz4_format.load_profile(text=default_profile(root), base_dir=root))
+        except (lz4_format.Lz4FormatError, OSError) as e:
+            raise Lz4Error(f"the LZ4 profile can't be used: {e}") from e
+        threads = max(1, min(256, workers or (os.cpu_count() or 4)))
         out = work / "packs"
         log(f"[INFO] LZ4: packing with {'profile ' + str(profile) if profile else 'the default profile'}, "
             f"LZ4 HC level {config.compression_level}, "
-            f"{config.workers} worker(s).")
+            f"{threads} worker(s).")
         try:
-            index_path, stats, warnings = ampr_pack.build_packs(
-                root=root, ampr_index=index, output_dir=out, config=config, progress=_Progress(log))
-        except ampr_pack.PackError as e:
+            stats, warnings = lz4_format.pack(root, index, out, config, workers=threads,
+                                              progress=_Progress(log, "LZ4 pack", 0, 2))
+        except (lz4_format.Lz4FormatError, ampr_index.AmprIndexError, OSError) as e:
             raise Lz4Error(f"LZ4 packing failed: {e}") from e
         for w in warnings:
             log(f"[WARN] LZ4: {w}")
@@ -201,9 +242,17 @@ def pack_game(root: Path, *, profile: Path | None = None, workers: int = 0, log=
                            "so the game stays as it is")
 
         log("[INFO] LZ4: checking every block and every packed file against the original…")
-        ampr_pack.verify_packs(index_path, ())
-        ampr_pack.verify_packs_against_root(index_path, root, ())
-        ampr_pack.remove_packed_sources(index_path, root, remove_empty_dirs=True)
+        try:
+            with lz4_format.Archive(out / config.index_name) as arc:
+                bad = [r.rel for r in arc.packed if _protected(r.rel)]
+                if bad:
+                    raise Lz4Error(f"the profile packs {bad[0]}, which the console or the runtime must find "
+                                   "as a plain file")
+                arc.verify()
+                arc.compare_with(root, progress=_Progress(log, "LZ4 check", 1, 2))
+                _remove_packed(arc, root)
+        except (lz4_format.Lz4FormatError, OSError) as e:
+            raise Lz4Error(f"the new LZ4 packs failed their check: {e}") from e
 
         for p in sorted(out.iterdir()):
             dest = root / p.name
@@ -225,27 +274,25 @@ def is_packed(root: Path) -> bool:
 
 def unpack_game(root: Path, *, log=print) -> dict:
     """in place, root must be a copy the app may change. runtime stays, it reads loose files too"""
-    import ampr_pack
-    import build_ampr_index
-
     root = Path(root)
     index = root / ASSETS_INDEX
     if not index.is_file():
         raise Lz4Error(f"this game holds no LZ4 asset packs (no {ASSETS_INDEX})")
-    if Path(str(index) + ".crc").is_file():
-        log("[INFO] LZ4: checking every block of the packs before unpacking…")
-        try:
-            ampr_pack.verify_packs(index, ())
-        except ampr_pack.PackError as e:
-            raise Lz4Error(f"the LZ4 packs are damaged: {e}") from e
-    else:
-        log(f"[WARN] LZ4: {ASSETS_INDEX}.crc is missing, so the packs are not checked first; "
-            "every block is still decoded with its size checked.")
     try:
-        manifest = ampr_pack.load_manifest(index)
-        volumes = [manifest.pack_name(i) for i in range(len(manifest.packs))]
-        got = ampr_pack.extract_packs(index, root, (), False, True)
-    except (ampr_pack.PackError, ValueError, OSError) as e:
+        with lz4_format.Archive(index) as arc:
+            checked = arc.crcs is not None
+            if checked:
+                log("[INFO] LZ4: checking every block of the packs before unpacking…")
+                try:
+                    arc.verify(progress=_Progress(log, "LZ4 check", 0, 2))
+                except lz4_format.Lz4FormatError as e:
+                    raise Lz4Error(f"the LZ4 packs are damaged: {e}") from e
+            else:
+                log(f"[WARN] LZ4: {ASSETS_INDEX}.crc is missing, so the packs are not checked first; "
+                    "every block is still decoded with its size checked.")
+            volumes = arc.volume_names
+            got = arc.extract_to(root, progress=_Progress(log, "LZ4 unpack", int(checked), 1 + int(checked)))
+    except (lz4_format.Lz4FormatError, OSError) as e:
         raise Lz4Error(f"LZ4 unpacking failed: {e}") from e
     for name in volumes:
         vol = (index.parent / name).resolve()
@@ -254,7 +301,9 @@ def unpack_game(root: Path, *, log=print) -> dict:
     for p in list(root.iterdir()):
         if p.is_file() and p.name.startswith(ASSETS_INDEX):
             p.unlink()
-    if build_ampr_index.build_index_local(root, root / INDEX_NAME, False) != 0:
-        raise Lz4Error("could not rebuild ampr_emu.index for the unpacked game")
+    try:
+        ampr_index.build(root, root / INDEX_NAME, warn=lambda m: log(f"[WARN] AMPR index: {m}"))
+    except ampr_index.AmprIndexError as e:
+        raise Lz4Error(f"could not rebuild ampr_emu.index for the unpacked game: {e}") from e
     log(f"[OK] LZ4: unpacked {got['files']} file(s), {got['bytes'] / 1024 ** 3:.2f} GB, back to plain files.")
     return got

@@ -28,9 +28,8 @@ except ImportError:                                 # pragma: no cover - depends
         _zstd = None
 
 _HERE = Path(__file__).resolve().parent
-_PACK_DIR = _HERE / "ampr_pack"
-if str(_PACK_DIR) not in sys.path:
-    sys.path.insert(0, str(_PACK_DIR))
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
 INDEX_NAME = "ampr_zstd.index"
 VOLUME_PREFIX, VOLUME_SUFFIX = "ampr_zstd-", ".pak"
@@ -714,7 +713,7 @@ def _remove_emptied_dirs(root: Path, removed: list[Path]) -> None:
 
 def pack_game(root: Path, *, level: int = DEFAULT_LEVEL, threads: int = 0, log=print, cancel=None) -> dict:
     """in place, deletes the packed originals: root must be a copy the app may change"""
-    import build_ampr_index
+    import ampr_index
 
     if _zstd is None:
         raise ZstdPackError("zstd is not available in this Python (install backports.zstd)")
@@ -736,8 +735,10 @@ def pack_game(root: Path, *, level: int = DEFAULT_LEVEL, threads: int = 0, log=p
     shutil.copyfile(runtime_path(), rt)
 
     index = root / AMPR_INDEX
-    if build_ampr_index.build_index_local(root, index, False) != 0:
-        raise ZstdPackError("could not build ampr_emu.index for the game (two paths may differ only in case)")
+    try:
+        ampr_index.build(root, index, warn=lambda m: log(f"[WARN] AMPR index: {m}"))
+    except ampr_index.AmprIndexError as e:
+        raise ZstdPackError(f"could not build ampr_emu.index for the game: {e}") from e
     listed = read_ampr_index(index.read_bytes())
 
     packed, loose = select_files(root)
@@ -784,7 +785,7 @@ def pack_game(root: Path, *, level: int = DEFAULT_LEVEL, threads: int = 0, log=p
 
 def unpack_game(root: Path, *, log=print) -> dict:
     """in place, root must be a copy the app may change. runtime stays, it reads loose files too"""
-    import build_ampr_index
+    import ampr_index
 
     root = Path(root).resolve()
     if not is_packed(root):
@@ -798,7 +799,9 @@ def unpack_game(root: Path, *, log=print) -> dict:
         p = root / name
         if p.is_file():
             p.unlink()
-    if build_ampr_index.build_index_local(root, root / AMPR_INDEX, False) != 0:
-        raise ZstdPackError("could not rebuild ampr_emu.index for the unpacked game")
+    try:
+        ampr_index.build(root, root / AMPR_INDEX, warn=lambda m: log(f"[WARN] AMPR index: {m}"))
+    except ampr_index.AmprIndexError as e:
+        raise ZstdPackError(f"could not rebuild ampr_emu.index for the unpacked game: {e}") from e
     log(f"[OK] zstd: unpacked {files} file(s), {got / 1024 ** 3:.2f} GB, back to plain files.")
     return {"files": files, "bytes": got}

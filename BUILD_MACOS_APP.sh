@@ -26,7 +26,7 @@ esac
 ./FETCH_7ZIP.sh
 # OpenSSL for the fPKG helper, a Mac without Homebrew has none it can load
 ./BUILD_OPENSSL.sh
-# ampr_emu runtime for LZ4 packs (GPL-3); the packer lives in backend/ampr_pack
+# ampr-emu-ng, the runtime for LZ4 and zstd packs (GPL-3)
 ./FETCH_AMPR_EMU.sh
 
 # cryptography has no Intel wheel: pip builds it, linked statically against our OpenSSL like the

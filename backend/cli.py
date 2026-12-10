@@ -3238,7 +3238,7 @@ def main() -> None:
                              "packs, remove the packs and rebuild ampr_emu.index (first, before the "
                              "other changes). Any output.")
     parser.add_argument("--lz4-profile", type=str, default=None, metavar="TOML",
-                        help="CHAIN: ampr_pack profile choosing the packed files (default: data in "
+                        help="CHAIN: TOML profile in ampr_pack's format choosing the packed files (default: data in "
                              "subfolders packed; executables, modules, configs, media stay loose).")
     parser.add_argument("--zstd", dest="chain_zstd", action="store_true",
                         help="CHAIN: put the game's files into zstd packs read by ampr-emu-ng (any game; "
