@@ -43,81 +43,6 @@ public static class ProsperoPackageBuilder
 		return ProsperoPfsImage.EncryptInPlace(pfsImagePath, options, logger);
 	}
 
-	public static ProsperoPfsLayoutResult BuildInnerPfsLayout(string sourceFolder, string outputPath, Action<string>? logger = null)
-	{
-		ProsperoPfsLayoutOptions options = new ProsperoPfsLayoutOptions();
-		return ProsperoPfsLayout.BuildFromFolder(sourceFolder, outputPath, options, logger);
-	}
-
-	public static string BuildInnerImage(string sourceFolder, string outputPath, string contentId, string passcode, InnerImageForm form = InnerImageForm.Encrypted, Action<string>? logger = null)
-	{
-		if (!Enum.IsDefined(form))
-		{
-			throw new ArgumentOutOfRangeException("form", form, "Unknown inner-image form.");
-		}
-		ArgumentException.ThrowIfNullOrWhiteSpace(sourceFolder, "sourceFolder");
-		ArgumentException.ThrowIfNullOrWhiteSpace(outputPath, "outputPath");
-		if (!Directory.Exists(sourceFolder))
-		{
-			throw new DirectoryNotFoundException(sourceFolder);
-		}
-		if (form == InnerImageForm.Encrypted && (!IsValidContentId(contentId) || passcode == null || passcode.Length != 32))
-		{
-			throw new ArgumentException("Encryption requires a valid content ID and a 32-character passcode.");
-		}
-		string fullPath = Path.GetFullPath(outputPath);
-		if (ProsperoPath.IsSameOrDescendant(fullPath, sourceFolder))
-		{
-			throw new ArgumentException("Inner image output cannot be inside the source folder.", "outputPath");
-		}
-		string? directoryName = Path.GetDirectoryName(fullPath);
-		BuildFileIO.CreateDirectory(directoryName);
-		string text = Path.Combine(directoryName, "." + Path.GetFileName(fullPath) + "." + Guid.NewGuid().ToString("N") + ".inner.tmp");
-		string text2 = text + ".encoded";
-		Action<string> action = logger ?? ((Action<string>)((string _) =>
-		{
-		}));
-		try
-		{
-			BuildInnerPfsLayout(sourceFolder, text, action);
-			string stagingPath = text;
-			switch (form)
-			{
-			case InnerImageForm.Encrypted:
-				action("AES-XTS-encrypting the laid-out inner PFS image...");
-				EncryptPfsImage(text, contentId, passcode, null, action);
-				break;
-			case InnerImageForm.Compressed:
-			{
-				action("Compressing the inner PFS image (PFSC)...");
-				ProsperoPfscOptions options = new ProsperoPfscOptions
-				{
-					BlockSize = 65536
-				};
-				ProsperoPfsc.PackFile(text, text2, options, action);
-				stagingPath = text2;
-				break;
-			}
-			case InnerImageForm.KrakenCompressed:
-				action("Compressing the inner PFS image (PFSv3)...");
-				ProsperoCompressedPfsImage.PackFile(text, text2, 7, 262144, action);
-				stagingPath = text2;
-				break;
-			default:
-				throw new ArgumentOutOfRangeException("form", form, "Unknown inner-image form.");
-			case InnerImageForm.Plaintext:
-				break;
-			}
-			PublishFile(stagingPath, fullPath);
-			return outputPath;
-		}
-		finally
-		{
-			TryDelete(text);
-			TryDelete(text2);
-		}
-	}
-
 	public static bool IsValidContentId(string? contentId)
 	{
 		if (!string.IsNullOrEmpty(contentId))
@@ -861,7 +786,7 @@ public static class ProsperoPackageBuilder
 			["conceptId"] = "10000000",
 			["contentId"] = options.ContentId,
 			["masterVersion"] = "01.00",
-			["requiredSystemSoftwareVersion"] = "00.00.00.00",
+			["requiredSystemSoftwareVersion"] = "0x0000000000000000",
 			["titleId"] = text,
 			["localizedParameters"] = new JsonObject
 			{

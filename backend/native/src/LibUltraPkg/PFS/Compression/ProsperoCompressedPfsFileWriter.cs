@@ -399,7 +399,7 @@ public static class ProsperoCompressedPfsFileWriter
 				num8 += version2Chunk.Payload.Length;
 			}
 		}
-		array2[num2] = checked((ulong)num8);
+		array2[num2] = checked((ulong)num8) | 0x8000000000000000uL;
 		byte[] array4 = new byte[num4];
 		Span<byte> destination2 = array4;
 		BinaryPrimitives.WriteUInt32LittleEndian(destination2, 1129530960u);

@@ -162,39 +162,6 @@ public static class ProsperoCompressedPfsImage
 		return prosperoCompressedPfsImageResult;
 	}
 
-	public static byte[] Unpack(byte[] container)
-	{
-		ArgumentNullException.ThrowIfNull(container, "container");
-		return ProsperoCompressedPfsFile.Parse(container).Decompress();
-	}
-
-	public static long UnpackFile(string inputPath, string outputPath, Action<string>? logger = null)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(inputPath, "inputPath");
-		ArgumentException.ThrowIfNullOrWhiteSpace(outputPath, "outputPath");
-		if (!File.Exists(inputPath))
-		{
-			throw new FileNotFoundException("Container was not found.", inputPath);
-		}
-		Action<string>? obj = logger ?? ((Action<string>)((string _) =>
-		{
-		}));
-		byte[] array = File.ReadAllBytes(inputPath);
-		if (!IsScePfsImage(array))
-		{
-			throw new InvalidDataException("The input file is not a PFSv2/PFSv3 compressed image (wrong magic/version).");
-		}
-		byte[] array2 = Unpack(array);
-		string directoryName = Path.GetDirectoryName(Path.GetFullPath(outputPath));
-		if (!string.IsNullOrEmpty(directoryName))
-		{
-			BuildFileIO.CreateDirectory(directoryName);
-		}
-		BuildFileIO.WriteAllBytes(outputPath, array2);
-		obj($"Unpacked {array2.Length:N0} bytes to {Path.GetFileName(outputPath)}.");
-		return array2.LongLength;
-	}
-
 	public static bool IsScePfsImage(ReadOnlySpan<byte> data)
 	{
 		if (data.Length < 8)
@@ -224,16 +191,5 @@ public static class ProsperoCompressedPfsImage
 		using FileStream fileStream = File.OpenRead(path);
 		Span<byte> span = stackalloc byte[8];
 		return fileStream.Read(span) == span.Length && IsScePfsImage(span);
-	}
-
-	public static bool ValidateRoundTrip(ReadOnlySpan<byte> image, int level = 7, int blockSize = 262144, ProsperoPfsCompressionFormat format = ProsperoPfsCompressionFormat.Version3)
-	{
-		byte[] array = Pack(image, level, blockSize, format);
-		if (!IsScePfsImage(array))
-		{
-			return false;
-		}
-		return ProsperoCompressedPfsFile.Parse(array).Decompress().AsSpan()
-			.SequenceEqual(image);
 	}
 }

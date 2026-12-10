@@ -97,45 +97,6 @@ public sealed class ProsperoCompressedPfsFile
 		return ProsperoPfsDigest.VerifyFileDigest(span.Slice(8, 24), span.Slice(_shuffleRange.Offset, _shuffleRange.Size), span.Slice(_boundaryRange.Offset, _boundaryRange.Size), span.Slice(_blockHashRange.Offset, _blockHashRange.Size), FileDigest.Span);
 	}
 
-	public byte[] Decompress()
-	{
-		if (UncompressedSize > Array.MaxLength)
-		{
-			throw new NotSupportedException($"The container expands to {UncompressedSize:N0} bytes, which no single array can hold. " + "Decompress it block by block instead.");
-		}
-		byte[] array = new byte[UncompressedSize];
-		foreach (ProsperoPfsBlock block in Blocks)
-		{
-			int num = ((Version == ProsperoPfsCompressionFormat.Version2) ? checked(((block.Chunk1UncompressedSize <= 0) ? 1 : 2) * 131072) : block.UncompressedSize);
-			byte[] array2 = ((num == block.UncompressedSize) ? null : new byte[num]);
-			Span<byte> span = ((array2 == null) ? array.AsSpan((int)block.UncompressedOffset, block.UncompressedSize) : ((Span<byte>)array2));
-			ReadOnlyMemory<byte> compressedData;
-			if (block.IsStored)
-			{
-				compressedData = block.CompressedData;
-				compressedData.Span.CopyTo(span);
-			}
-			else
-			{
-				compressedData = block.CompressedData;
-				KrakenDecodeStatus krakenDecodeStatus = KrakenDecoder.DecodeBlock(compressedData.Span, block.Flags, block.FirstChunkCompressedSize, span);
-				if (krakenDecodeStatus != KrakenDecodeStatus.Success)
-				{
-					throw new InvalidDataException($"Block {block.Index} could not be decoded ({krakenDecodeStatus}).");
-				}
-			}
-			if (block.ShufflePattern != ProsperoPfsShufflePattern.None)
-			{
-				ProsperoPfsShuffle.DeshufflePfsBlock(span, block.ShufflePattern).CopyTo(span);
-			}
-			if (array2 != null)
-			{
-				array2.AsSpan(0, block.UncompressedSize).CopyTo(array.AsSpan((int)block.UncompressedOffset, block.UncompressedSize));
-			}
-		}
-		return array;
-	}
-
 	public static bool IsPfsCompressed(ReadOnlySpan<byte> data)
 	{
 		if (data.Length < 88)
@@ -212,6 +173,19 @@ public sealed class ProsperoCompressedPfsFile
 			}
 			blocks = ReadBlocks(buffer, span, sections, dataOffset, shuffleSection);
 			gitHash = ReadOnlyMemory<byte>.Empty;
+		}
+		long covered = 0L;
+		foreach (ProsperoPfsBlock block in blocks)
+		{
+			if (block.UncompressedOffset != covered)
+			{
+				throw new InvalidDataException($"PFSv3 block {block.Index} starts at {block.UncompressedOffset:N0}, expected {covered:N0}.");
+			}
+			covered += block.UncompressedSize;
+		}
+		if (covered != uncompressedSize)
+		{
+			throw new InvalidDataException($"PFSv3 blocks cover {covered:N0} of {uncompressedSize:N0} bytes.");
 		}
 		if (sections.TryGetValue(1, out (long, long) value4) && InRange(span.Length, value4.Item1, value4.Item2))
 		{

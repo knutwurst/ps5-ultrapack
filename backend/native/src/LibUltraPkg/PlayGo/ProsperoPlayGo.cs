@@ -948,8 +948,8 @@ public static class ProsperoPlayGo
 		{
 			throw new ArgumentException("Invalid PlayGo file chunk ID.", "chunks");
 		}
-		(ulong, byte)[] array = paths.Select((string path, int index) => (Hash: ProsperoPs5FlatPathTable.HashPath(path), Chunk: chunks[index])).ToArray();
-		Array.Sort(array, ((ulong Hash, byte Chunk) left, (ulong Hash, byte Chunk) right) => left.Hash.CompareTo(right.Hash));
+		(ulong, byte, string)[] array = paths.Select((string path, int index) => (Hash: ProsperoPs5FlatPathTable.HashPath(path), Chunk: chunks[index], Path: path)).ToArray();
+		Array.Sort(array, ((ulong Hash, byte Chunk, string Path) left, (ulong Hash, byte Chunk, string Path) right) => left.Hash.CompareTo(right.Hash));
 		byte[] array2;
 		byte[] array3;
 		checked
@@ -961,7 +961,7 @@ public static class ProsperoPlayGo
 		{
 			if (num > 0 && array[num].Item1 == array[num - 1].Item1)
 			{
-				throw new ArgumentException("PlayGo file paths have duplicate hashes.", "paths");
+				throw new ArgumentException($"PlayGo file paths '{array[num - 1].Item3}' and '{array[num].Item3}' have the same hash.", "paths");
 			}
 			BinaryPrimitives.WriteUInt64LittleEndian(array2.AsSpan(56 + num * 8), array[num].Item1);
 			array3[16 + num * 2] = array[num].Item2;

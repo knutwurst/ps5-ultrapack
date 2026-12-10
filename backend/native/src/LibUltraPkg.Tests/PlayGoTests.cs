@@ -59,5 +59,13 @@ static partial class Program
             }
             finally { dir.Delete(true); }
         }));
+
+        All.Add(("playgo: a duplicate path hash names both paths", () =>
+        {
+            string msg = "";
+            try { ProsperoPlayGo.BuildFileMap(new[] { "data/a.bin", "data/b.bin", "data/a.bin" }, new byte[] { 0, 0, 1 }); }
+            catch (ArgumentException e) { msg = e.Message; }
+            Check(msg.Contains("data/a.bin"), $"message: '{msg}'");
+        }));
     }
 }

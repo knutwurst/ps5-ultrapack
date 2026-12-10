@@ -117,6 +117,27 @@ Found by three independent reviews of the fork; each has a regression test in `.
 - **Block checks while reading.** `ProsperoOuterBlockVerifier` (new) checks each outer block against
   `imagedigs.dat` the first time it is read; the inner image stream of `ProsperoPackageArchive` uses it, so
   a damaged block stops an extract instead of being unpacked wrongly.
+- **Clashing PlayGo paths.** `BuildFileMap` names the two paths whose hashes clash.
+- **Generated param.json.** The minimal param.json carries `requiredSystemSoftwareVersion` as
+  `0x` and 16 hex digits, the form the format uses; it was `00.00.00.00`.
+- **PFSC end marker.** The Version 2 writer sets the top bit on the last offset-table entry, as the
+  reader expects; its own containers did not unpack before.
+- **Empty PFSC files.** The reader accepts zero blocks for zero bytes, the form the writer uses.
+- **PFSv3 block coverage.** A container whose blocks do not cover its declared size is refused; it
+  decompressed to zeros before.
+- **NAPS decompress into a used stream.** The destination is cleared first, so holes the plan skips
+  read as zeros.
+
+## Removed
+
+Unreachable from the tool, and each with a review finding that had no small fix:
+
+- `PprPfsKraken.Write` and `PackFile` (they marked bare-entropy blocks as LZ and left the final block
+  unpadded), and with them `ProsperoPfsLayout`, `ProsperoPublisherPprBuilder`,
+  `ProsperoPackageBuilder.BuildInnerPfsLayout` and `BuildInnerImage`, and their option and result types.
+- `ProsperoNapsImage.Pack` (it left out the RUN record each 16-entry window needs).
+- `ProsperoCompressedPfsFile.Decompress` and `ProsperoCompressedPfsImage.Unpack`, `UnpackFile` and
+  `ValidateRoundTrip` (Version 2 final blocks were read as full 128 KiB halves).
 
 ## Repairs of the recovered code
 
