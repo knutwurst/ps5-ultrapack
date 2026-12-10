@@ -6,8 +6,24 @@
   unreleased
 ────────────────────────────────────────────────────────────────────────
 
+PKG TOOL
+
+  - The bundled package tool is renamed from ffpfsc-pkg-tool to
+    ultrapkg-tool (backend/native/ultrapkg-tool, source in
+    backend/native/src/ultrapkg-tool). The FFPFSC_PKG_TOOL and
+    PKGTOOL_* environment variables keep their names.
+  - Packages fill the inode table's block pointers and leave the game
+    and target digests of an application empty, as official packages
+    do. Console-tested on firmware 11.60.
+
 ZSTD PACKS
 
+  - The app checks the bundled runtime against the SHA-256 that
+    FETCH_AMPR_EMU.sh pins and refuses another file. A source checkout
+    could carry an older runtime while the log named 0.5.2.
+  - The pack options and the help say how to set up ShadowMountPlus:
+    turn on Ignore global fakelib for the game and turn off emulator
+    updates, otherwise it replaces the bundled runtime.
   - The bundled ampr-emu-ng runtime goes from 0.4.0 to 0.5.2: faster
     reads, less memory, a file index without the old 48 MiB limit that
     kept large games from starting, and save fixes. The pack format is

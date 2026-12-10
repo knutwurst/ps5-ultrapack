@@ -101,7 +101,7 @@ for line in read("requirements-build.txt").splitlines():
         name, ver = m.groups()
         check(name, lambda n=name, v=ver: add(f"pip {n}", v, json.loads(http(f"https://pypi.org/pypi/{n}/json"))["info"]["version"]))
 for name, ver in re.findall(r'PackageReference Include="([^"]+)" Version="([^"]+)"',
-                            read("backend/native/src/ffpfsc-pkg-tool/PkgTool.csproj")):
+                            read("backend/native/src/ultrapkg-tool/PkgTool.csproj")):
     check(name, lambda n=name, v=ver: add(f"NuGet {n}", v,
                                           json.loads(http(f"https://api.nuget.org/v3-flatcontainer/{n.lower()}/index.json"))["versions"][-1],
                                           "pinned to what LibProsperoPkg was built against" if n in (

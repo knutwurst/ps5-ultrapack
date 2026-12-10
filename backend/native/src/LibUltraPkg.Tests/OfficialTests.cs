@@ -99,7 +99,7 @@ static partial class Program
             finally { dir.Delete(true); }
         }));
 
-        All.Add(("strict: inode-table pointers, app digests and the non-game flag", () =>
+        All.Add(("inode-table pointers and app digests as official packages; strict adds the non-game flag", () =>
         {
             var dir = Directory.CreateTempSubdirectory("lup_strict_");
             try
@@ -121,7 +121,7 @@ static partial class Program
                     var hdr = new byte[128];
                     using (var fs = File.OpenRead(pkg)) { fs.Position = map.CntOffset; fs.ReadExactly(hdr); }
                     bool nonGame = (BinaryPrimitives.ReadUInt32BigEndian(hdr.AsSpan(120)) & (uint)ContentFlags.NON_GAME) != 0;
-                    Check(strict ? ff && !digests && nonGame : zero && digests && !nonGame,
+                    Check(ff && !digests && nonGame == strict,
                           $"strict={strict}: db[1..11] {(ff ? "FF" : zero ? "0" : "mixed")}, game/target digests {digests}, non-game {nonGame}");
                 }
             }

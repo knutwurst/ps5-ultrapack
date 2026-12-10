@@ -17,13 +17,14 @@ if str(_HERE) not in sys.path:
 
 import ampr_index  # noqa: E402
 import lz4_format  # noqa: E402
+import zstd_packs  # noqa: E402
 
 AMPR_LIBRARY = "libSceAmpr"
 RUNTIME_NAME = "libSceAmpr.sprx"
 INDEX_NAME = "ampr_emu.index"
 ASSETS_INDEX = "ampr_assets.index"
 # ampr-emu-ng reads ampr_emu's LZ4 packs as well (its "lz4" mode); one runtime for LZ4 and zstd
-RUNTIME_VERSION = "0.5.2"
+RUNTIME_VERSION = zstd_packs.RUNTIME_VERSION
 MIN_GAIN_PERCENT = 5
 
 # loose: anything opened before AMPR runs. last rule wins, fnmatch * crosses /
@@ -89,15 +90,10 @@ class Lz4Error(RuntimeError):
 
 def runtime_path() -> Path:
     """the bundled libSceAmpr.sprx that can read packs (ampr-emu-ng, shared with the zstd packs)"""
-    candidates = [_HERE / "native" / "ampr-ng" / RUNTIME_NAME]
-    frozen = getattr(sys, "_MEIPASS", None)
-    if frozen:
-        candidates += [Path(frozen) / "backend" / "native" / "ampr-ng" / RUNTIME_NAME]
-    for p in candidates:
-        if p.is_file():
-            return p
-    raise Lz4Error(f"the ampr-emu-ng runtime ({RUNTIME_NAME} {RUNTIME_VERSION}) is missing from the app; "
-                   "in a source checkout run ./FETCH_AMPR_EMU.sh")
+    try:
+        return zstd_packs.runtime_path()
+    except zstd_packs.ZstdPackError as e:
+        raise Lz4Error(str(e)) from e
 
 
 def uses_ampr(root: Path) -> bool | None:

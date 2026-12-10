@@ -94,7 +94,7 @@ public sealed class ProsperoPs5InnerMetadata
 		}
 		BinaryPrimitives.WriteInt64LittleEndian(array.AsSpan(176), inodeBlockCount);
 		BinaryPrimitives.WriteInt64LittleEndian(array.AsSpan(216), checked(metadataStartBlock + 1));
-		if (LibUltraPkg.Util.SourceHooks.StrictOfficial && inodeBlockCount > 1)
+		if (inodeBlockCount > 1)
 		{
 			array.AsSpan(224, 88).Fill(byte.MaxValue);
 		}

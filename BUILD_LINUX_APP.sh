@@ -34,11 +34,11 @@ if [[ ! -x "${DOTNET}" ]]; then
 fi
 
 # fPKG helper, from source
-SRC="backend/native/src/ffpfsc-pkg-tool"
+SRC="backend/native/src/ultrapkg-tool"
 OUT="${SRC}/out-linux"
 rm -rf "${OUT}"
 "${DOTNET}" publish "${SRC}/PkgTool.csproj" -c Release -r linux-x64 --self-contained true -o "${OUT}"
-for f in ffpfsc-pkg-tool Magick.Native-Q8-x64.dll.so; do
+for f in ultrapkg-tool Magick.Native-Q8-x64.dll.so; do
     install -m 755 "${OUT}/${f}" "backend/native/${f}"
 done
 rm -rf "${OUT}"

@@ -4450,12 +4450,14 @@ class JobDialog(EmbeddedDialog):
                   "folder. Each list remembers the folders last used for its platform.",
         "lz4": "Packs the game's data into LZ4 asset packs that ampr-emu-ng reads while the game runs: about half "
                "the size, quicker from USB. Only for games that load through AMPR. Every packed file is checked "
-               "against the original. Goes into an .exfat or a folder; keep the original until the game ran on "
-               "the console.",
+               "against the original. Goes into an .exfat or a folder. In ShadowMountPlus, turn on Ignore global "
+               "fakelib for the game and turn off emulator updates, otherwise it replaces the bundled runtime. Keep "
+               "the original until the game ran on the console.",
         "zstd": "Packs the game's files into zstd packs that ampr-emu-ng reads while the game runs, for any game: "
                 "eboot.bin, modules, sce_sys, fakelib and .ini files stay loose, everything else goes into the packs. "
-                "Every packed file is checked against the original. Goes into an .exfat or a folder. On the console, "
-                "turn off fakelib updates in ShadowMountPlus, and keep the original until the game ran.",
+                "Every packed file is checked against the original. Goes into an .exfat or a folder. In ShadowMountPlus, "
+                "turn on Ignore global fakelib for the game and turn off emulator updates, otherwise it replaces the "
+                "bundled runtime. Keep the original until the game ran.",
         "output": "Folder: a plain /app0 folder (a folder source is changed in place). .ffpfs: uncompressed image, "
                   "full size. .ffpfsc: compressed image for ShadowMount. .exfat: the format ShadowMountPlus reads "
                   "fastest from USB. .pkg: installable package.",
@@ -6208,7 +6210,8 @@ class JobDialog(EmbeddedDialog):
                 self.lz4_note_var.set(tr("Unpack puts every file of the packs back and removes the packs; "
                                          "the output can be any format."))
             elif ampr:
-                self.lz4_note_var.set("")
+                self.lz4_note_var.set(tr("In ShadowMountPlus, turn on Ignore global fakelib for the game and turn off "
+                                         "emulator updates, otherwise it replaces the bundled runtime."))
             else:
                 self.lz4_note_var.set(tr("Checked when the job runs: only a game that loads through AMPR can use LZ4 packs."))
         if self.lz4_mode_var.get() == "pack":
@@ -6228,8 +6231,8 @@ class JobDialog(EmbeddedDialog):
                                       "the output can be any format."))
             self._zstd_level_row.pack_forget()
         else:
-            self.zstd_note_var.set(tr("On the console, turn off fakelib updates in ShadowMountPlus, or it replaces "
-                                      "the game's ampr-emu-ng with another libSceAmpr.sprx."))
+            self.zstd_note_var.set(tr("In ShadowMountPlus, turn on Ignore global fakelib for the game and turn off "
+                                      "emulator updates, otherwise it replaces the bundled runtime."))
             if not self._zstd_level_row.winfo_manager():
                 self._zstd_level_row.pack(fill="x", pady=(2, 2), after=self._zstd_mode_seg.master)
         (self._zstd_opts.pack(fill="x", pady=(2, 2)) if self.zstd_var.get() else self._zstd_opts.pack_forget())
@@ -10791,7 +10794,7 @@ class App:
                             "Ready", 0, 0, "00:00", " - ", " - ", side=True)
 
     def fpkg_extract_dialog(self):
-        """Bundled ffpfsc-pkg-tool, no external DLL needed."""
+        """Bundled ultrapkg-tool, no external DLL needed."""
         path = filedialog.askopenfilename(
             title="Select a PS5 fake package (.pkg) to extract",
             filetypes=[("PS5 package", "*.pkg"), ("All files", "*.*")])

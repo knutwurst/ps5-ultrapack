@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Iterable, Optional
 
-_TOOL_NAME = "ffpfsc-pkg-tool.exe" if os.name == "nt" else "ffpfsc-pkg-tool"
+_TOOL_NAME = "ultrapkg-tool.exe" if os.name == "nt" else "ultrapkg-tool"
 # console program: without this Windows flashes a console window in your face
 _NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
@@ -50,7 +50,7 @@ def tool_path() -> Path:
             return p
     tried = "\n  ".join(str(p) for p in _tool_search_paths())
     raise FileNotFoundError(
-        f"ffpfsc-pkg-tool not found. Tried:\n  {tried}\n"
+        f"ultrapkg-tool not found. Tried:\n  {tried}\n"
         "In a source checkout, build it with ./BUILD_PKG_TOOL.sh (BUILD_PKG_TOOL.ps1 on Windows; "
         "needs the .NET SDK 9+); "
         "set FFPFSC_PKG_TOOL to override, or rebuild the app."

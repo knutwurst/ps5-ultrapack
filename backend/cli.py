@@ -3124,7 +3124,7 @@ def main() -> None:
     parser.add_argument("--fpkg-extract", type=str, default=None, metavar="PKG",
                         help="fPKG MODE: extract the /app0 inner files from a finalized "
                              "PS5 fake package (.pkg) into OUTPUT (a folder). No mkpfs "
-                             "pipeline runs; requires the bundled ffpfsc-pkg-tool.")
+                             "pipeline runs; requires the bundled ultrapkg-tool.")
     parser.add_argument("--fpkg-build", type=str, default=None, metavar="SRC",
                         help="fPKG MODE: build a debug PS5 fake package (.pkg) into OUTPUT "
                              "(a folder). SRC is a prepared /app0 folder OR a packed image "
@@ -3664,7 +3664,7 @@ def main() -> None:
             print(f"[ERROR] fPKG support unavailable ({e}). Rebuild with backend/fpkg.py.", flush=True)
             sys.exit(1)
         if not _fpkg.is_available():
-            print("[ERROR] Bundled ffpfsc-pkg-tool binary was not found in backend/native/. "
+            print("[ERROR] Bundled ultrapkg-tool binary was not found in backend/native/. "
                   "Rebuild the app (see README).", flush=True)
             sys.exit(1)
         out_dir = Path(args.output).resolve()

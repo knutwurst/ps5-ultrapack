@@ -54,7 +54,7 @@ class OneList(unittest.TestCase):
         self.assertEqual(set(cli._JUNK_NAMES), set(mk_utils.IGNORED_NAMES))
         self.assertEqual(set(cli._JUNK_NAMES), {n.lower() for n in ultra_core.FS_JUNK_NAMES})
         self.assertEqual(set(cli._JUNK_NAMES), set(after_job._JUNK_NAMES))
-        for src in ("ffpfsc-pkg-tool/FsJunk.cs", "LibUltraPkg/Util/SourceHooks.cs"):
+        for src in ("ultrapkg-tool/FsJunk.cs", "LibUltraPkg/Util/SourceHooks.cs"):
             cs = (ROOT / "backend/native/src" / src).read_text(encoding="utf-8")
             for n in cli._JUNK_NAMES:
                 self.assertIn('"' + n.replace("\r", "\\r") + '"', cs, f"{src}: {n}")

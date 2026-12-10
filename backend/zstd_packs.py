@@ -9,6 +9,7 @@ checksum, window <= 256 KiB) or raw when zstd doesn't shrink it.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import struct
@@ -50,6 +51,8 @@ FRAME_MAGIC = b"\x28\xb5\x2f\xfd"
 RUNTIME_NAME = "libSceAmpr.sprx"
 RUNTIME_REL = "fakelib/" + RUNTIME_NAME
 RUNTIME_VERSION = "0.5.2"
+# NG_SPRX_SHA in FETCH_AMPR_EMU.sh
+RUNTIME_SHA256 = "149c46321d93d24cda4833c9892228bc1c3ae94cc623390a55360ce4d524d1d4"
 AMPR_INDEX = "ampr_emu.index"
 LZ4_INDEX = "ampr_assets.index"
 # ampr_emu / ampr-emu-ng files at the game root (ps5-dump-forge's artifact list)
@@ -635,9 +638,24 @@ def runtime_path() -> Path:
         candidates += [Path(frozen) / "backend" / "native" / "ampr-ng" / RUNTIME_NAME]
     for p in candidates:
         if p.is_file():
+            got = _file_sha256(p)
+            if got != RUNTIME_SHA256:
+                raise ZstdPackError(f"the bundled {RUNTIME_NAME} is not ampr-emu-ng {RUNTIME_VERSION} (sha256 {got}, "
+                                    f"expected {RUNTIME_SHA256}); in a source checkout run ./FETCH_AMPR_EMU.sh")
             return p
     raise ZstdPackError(f"the ampr-emu-ng runtime ({RUNTIME_NAME} {RUNTIME_VERSION}) is missing from the app; "
                         "in a source checkout run ./FETCH_AMPR_EMU.sh")
+
+
+_sha_cache: dict = {}
+
+
+def _file_sha256(p: Path) -> str:
+    st = p.stat()
+    key = (str(p), st.st_size, st.st_mtime_ns)
+    if key not in _sha_cache:
+        _sha_cache[key] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return _sha_cache[key]
 
 
 def is_packed(root: Path) -> bool:

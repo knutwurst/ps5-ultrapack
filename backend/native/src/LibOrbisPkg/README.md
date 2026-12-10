@@ -5,7 +5,7 @@ The C# sources of [LibOrbisPkg](https://github.com/maxton/LibOrbisPkg) by Maxton
 `Properties/` and the old-style project file; `LibOrbisPkg.csproj` here is a new SDK-style build file for .NET 9. License: GNU LGPL-3.0-or-later
 (`../../LICENSE.LibOrbisPkg`, notice in `../../NOTICE.LibOrbisPkg`).
 
-`ffpfsc-pkg-tool` compiles these files in (see `../ffpfsc-pkg-tool/PkgTool.csproj`) for the
+`ultrapkg-tool` compiles these files in (see `../ultrapkg-tool/PkgTool.csproj`) for the
 `ps4-list` and `ps4-extract` commands: reading the header, opening a fake package's PFS
 with the library's fake keyset, listing and extracting the inner files.
 

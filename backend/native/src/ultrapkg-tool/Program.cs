@@ -77,7 +77,7 @@ internal static partial class Program
 
     static void PrintUsage()
     {
-        Console.WriteLine("ffpfsc-pkg-tool <command> [args]");
+        Console.WriteLine("ultrapkg-tool <command> [args]");
         Console.WriteLine("  version");
         Console.WriteLine("  inspect       <pkg>                              [--json]");
         Console.WriteLine("  list-inner    <pkg> [--passcode P]");
@@ -179,7 +179,7 @@ internal static partial class Program
     {
         var asm = typeof(ProsperoPkgReader).Assembly;
         var name = asm.GetName();
-        Console.WriteLine("ffpfsc-pkg-tool " + ToolVersion);
+        Console.WriteLine("ultrapkg-tool " + ToolVersion);
         var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         Console.WriteLine($"Library: {name.Name} v{name.Version}" + (info != null ? $" ({info})" : ""));
         Console.WriteLine($".NET: {Environment.Version}");
@@ -1319,8 +1319,9 @@ internal static partial class Program
             if (!Directory.Exists(root)) return;
             using var self = System.Diagnostics.Process.GetCurrentProcess();
             int others = 0;
-            foreach (var p in System.Diagnostics.Process.GetProcessesByName(self.ProcessName))
-                using (p) if (p.Id != self.Id) others++;
+            foreach (var name in new[] { self.ProcessName, "ffpfsc-pkg-tool" }.Distinct())
+                foreach (var p in System.Diagnostics.Process.GetProcessesByName(name))
+                    using (p) if (p.Id != self.Id) others++;
             if (others > 0)
             {
                 if (trace) Console.Error.WriteLine($"[trace] old bundle folders kept: {others} other tool process(es) running");
@@ -2240,7 +2241,7 @@ internal static partial class Program
         if (!opts.DeterministicBuild) opts.CreationTime = DateTime.UtcNow;
         LibUltraPkg.Util.SourceHooks.StrictOfficial = Environment.GetEnvironmentVariable("PKGTOOL_OFFICIAL_STRICT") == "1";
         if (LibUltraPkg.Util.SourceHooks.StrictOfficial)
-            Console.Error.WriteLine("  [strict] PKGTOOL_OFFICIAL_STRICT=1: inode-table pointers, app digests and the non-game flag as official packages have them (console test)");
+            Console.Error.WriteLine("  [strict] PKGTOOL_OFFICIAL_STRICT=1: the non-game flag as official packages have it (console test)");
         Console.Error.WriteLine($"[info] build  {opts.SourceFolder} -> {opts.OutputFolder}  (inner={opts.InnerCompression}, backend={opts.KrakenBackend}, level={(level is int l ? l.ToString() : "default")} (library {opts.KrakenCompressionLevel}), workers={(opts.KrakenMaxDegreeOfParallelism == 0 ? $"auto ({Environment.ProcessorCount})" : opts.KrakenMaxDegreeOfParallelism.ToString())}, temp={opts.TemporaryDirectory ?? "$TMPDIR"}, chunks={opts.PlayGoChunkCount}, fake-sign={autoFakeSign}, retail-normalize={doRetailNormalize})");
         RefuseUnpackablePaths(opts.SourceFolder!);
         RefuseInvalidGame(opts.SourceFolder!, opts, versionExplicit);

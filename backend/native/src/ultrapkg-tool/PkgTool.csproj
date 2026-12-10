@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
     <RootNamespace>PkgTool</RootNamespace>
-    <AssemblyName>ffpfsc-pkg-tool</AssemblyName>
+    <AssemblyName>ultrapkg-tool</AssemblyName>
     <Nullable>enable</Nullable>
     <LangVersion>13</LangVersion>
     <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
@@ -13,7 +13,7 @@
          would rip out the very types the DDS conversion needs. No trim. -->
     <PublishTrimmed>false</PublishTrimmed>
     <!-- The one native library (Magick.Native-Q8-arm64.dll.dylib) ships NEXT TO the
-         executable. Bundling it made the .NET host unpack it into ~/.net/ffpfsc-pkg-tool/
+         executable. Bundling it made the .NET host unpack it into ~/.net/ultrapkg-tool/
          <bundle hash>/ on first run — a new ~27 MB folder for every build, never removed. -->
     <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <!-- No ReadyToRun precompilation: with it, a Kraken inner-image build of LibProsperoPkg

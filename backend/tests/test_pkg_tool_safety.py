@@ -40,7 +40,7 @@ def run(argv: list[str]) -> tuple[int, str]:
     return r.returncode, r.stdout + r.stderr
 
 
-@unittest.skipUnless(_tool_ready(), "needs the built ffpfsc-pkg-tool and the homebrew sample")
+@unittest.skipUnless(_tool_ready(), "needs the built ultrapkg-tool and the homebrew sample")
 class PkgToolSafety(unittest.TestCase):
     def setUp(self):
         base = os.environ.get("TMPDIR") or None

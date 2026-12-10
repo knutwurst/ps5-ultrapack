@@ -24,9 +24,9 @@ venv*/
 
 # fPKG tool build outputs (LibUltraPkg is built from backend/native/src/LibUltraPkg;
 # the other dependencies are NuGet packages pinned in the project files)
-backend/native/src/ffpfsc-pkg-tool/bin/
-backend/native/src/ffpfsc-pkg-tool/obj/
-backend/native/src/ffpfsc-pkg-tool/out/
+backend/native/src/ultrapkg-tool/bin/
+backend/native/src/ultrapkg-tool/obj/
+backend/native/src/ultrapkg-tool/out/
 backend/native/src/LibOrbisPkg/bin/
 backend/native/src/LibOrbisPkg/obj/
 backend/native/src/LibUltraPkg/bin/
@@ -39,16 +39,18 @@ backend/native/src/LibUltraPkg.Tests/obj/
 # macOS
 .DS_Store
 
-backend/native/src/ffpfsc-pkg-tool/publish.log
+backend/native/src/ultrapkg-tool/publish.log
 /*.pkg
 
 # Local console-test builds
 /local-build/
 
 # The fPKG helper and its ImageMagick library are built by BUILD_PKG_TOOL.sh from
-# backend/native/src/ffpfsc-pkg-tool; they are release artefacts, not sources.
-/backend/native/ffpfsc-pkg-tool
+# backend/native/src/ultrapkg-tool; they are release artefacts, not sources.
+/backend/native/ultrapkg-tool
 /backend/native/*.dylib
+/backend/native/ultrapkg-tool.exe
+/backend/native/ffpfsc-pkg-tool
 /backend/native/ffpfsc-pkg-tool.exe
 /backend/native/*.dll
 
@@ -67,5 +69,5 @@ backend/tests/_backpork_*.bps
 /backend/native/ampr-ng/
 
 # Linux build
-backend/native/src/ffpfsc-pkg-tool/out-linux/
+backend/native/src/ultrapkg-tool/out-linux/
 backend/unrar/build.log

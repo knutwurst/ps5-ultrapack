@@ -1,7 +1,7 @@
 # LibUltraPkg
 
 PS5 UltraPack's fork of LibProsperoPkg, with substantial changes. It reads, builds and inspects PS5
-packages; `ffpfsc-pkg-tool` (`../ffpfsc-pkg-tool/`) is built on it and links this project.
+packages; `ultrapkg-tool` (`../ultrapkg-tool/`) is built on it and links this project.
 
 - **Author and copyright holder:** SvenGDK, <https://github.com/SvenGDK/LibProsperoPKG>.
 - **The 1.2.0 line:** drakmor's fork, <https://github.com/drakmor/LibProsperoPkg>.
@@ -67,7 +67,7 @@ until 2.8.1 (code with the changes):
   1.2.0.
 - **The rename.** Renaming to LibUltraPkg and removing the comments left the IL of every method, the
   nullability of every member and every closure the same; only the six resource names differ.
-- **Packages.** `ffpfsc-pkg-tool` built against the patched assembly and against this project
+- **Packages.** `ultrapkg-tool` built against the patched assembly and against this project
   produced byte-identical output with `--deterministic`: a homebrew sample uncompressed, zlib and
   Kraken, with 3 and 531 PlayGo chunks, a source with OS junk, `fakelib/` emulators, `ampr_emu.index`,
   a localized icon and a constant-byte file, a `.pkg` to `.pkg` rebuild, and a 1 GB retail image
@@ -84,7 +84,7 @@ dump.
 
 ## Building
 
-`../ffpfsc-pkg-tool/PkgTool.csproj` references this project; `BUILD_PKG_TOOL.sh` (macOS) and
+`../ultrapkg-tool/PkgTool.csproj` references this project; `BUILD_PKG_TOOL.sh` (macOS) and
 `BUILD_PKG_TOOL.ps1` (Windows) build both. The project targets net9.0 with C# 13 (newer compilers
 bind some calls differently under C# 14) and needs a .NET 9 SDK or newer. The NuGet dependencies are
 the versions 1.2.0 was compiled against: BCnEncoder.Net 2.3.0, CommunityToolkit.HighPerformance 8.4.0,

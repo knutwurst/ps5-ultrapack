@@ -14,11 +14,11 @@ DOTNET="${DOTNET:-$(command -v dotnet || true)}"
 [[ -n "${DOTNET}" ]] || DOTNET="${HOME}/.dotnet/dotnet"
 CXX="${CXX:-x86_64-w64-mingw32-g++}"
 
-SRC="backend/native/src/ffpfsc-pkg-tool"
+SRC="backend/native/src/ultrapkg-tool"
 OUT="${SRC}/out-win"
 rm -rf "${OUT}"
 "${DOTNET}" publish "${SRC}/PkgTool.csproj" -c Release -r win-x64 --self-contained true -o "${OUT}"
-for f in ffpfsc-pkg-tool.exe Magick.Native-Q8-x64.dll; do
+for f in ultrapkg-tool.exe Magick.Native-Q8-x64.dll; do
     cp "${OUT}/${f}" "backend/native/${f}"
 done
 rm -rf "${OUT}"
@@ -37,4 +37,4 @@ for s in "${SOURCES[@]}"; do FILES+=("backend/unrar/src/${s}.cpp"); done
     -static -static-libgcc -static-libstdc++ -ladvapi32 -lshell32 -lole32 -luuid -lpowrprof
 ./FETCH_7ZIP.sh
 ./FETCH_AMPR_EMU.sh       # ampr-emu-ng, the runtime for LZ4 and zstd packs (same file on both systems)
-ls -l backend/native/ffpfsc-pkg-tool.exe backend/native/Magick.Native-Q8-x64.dll "backend/unrar/_unrar.${TAG}-win_amd64.pyd"
+ls -l backend/native/ultrapkg-tool.exe backend/native/Magick.Native-Q8-x64.dll "backend/unrar/_unrar.${TAG}-win_amd64.pyd"

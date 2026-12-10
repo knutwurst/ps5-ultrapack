@@ -29,7 +29,7 @@ BACKEND = REPO / "backend"
 CLI = BACKEND / "cli.py"
 # FFPFSC_PKG_TOOL points the harness, and fpkg.py, at a candidate build
 TOOL = (Path(os.environ["FFPFSC_PKG_TOOL"]) if os.environ.get("FFPFSC_PKG_TOOL")
-        else BACKEND / "native" / ("ffpfsc-pkg-tool.exe" if os.name == "nt" else "ffpfsc-pkg-tool"))
+        else BACKEND / "native" / ("ultrapkg-tool.exe" if os.name == "nt" else "ultrapkg-tool"))
 MAGICK = ("Magick.Native-Q8-x64.dll" if os.name == "nt"
           else f"Magick.Native-Q8-{'arm64' if platform.machine() == 'arm64' else 'x64'}.dll.dylib"
           if sys.platform == "darwin" else "Magick.Native-Q8-x64.dll.so")
@@ -2288,7 +2288,7 @@ def test_tool_path_resolution(r: Runner):
                 f"got {fpkg.tool_path()}")
         os.environ["FFPFSC_PKG_TOOL"] = bogus
         real_name = fpkg._TOOL_NAME
-        fpkg._TOOL_NAME = "ffpfsc-pkg-tool-that-does-not-exist"
+        fpkg._TOOL_NAME = "ultrapkg-tool-that-does-not-exist"
         try:
             try:
                 fpkg.tool_path(); raised = ""
@@ -3058,7 +3058,7 @@ def main():
         shutil.rmtree(args.work)
     args.work.mkdir(parents=True)
     print(f"[i] work dir: {args.work}")
-    print(f"[i] ffpfsc-pkg-tool: {TOOL} ({'present' if TOOL.exists() else 'MISSING'})")
+    print(f"[i] ultrapkg-tool: {TOOL} ({'present' if TOOL.exists() else 'MISSING'})")
 
     r = Runner(args.work, args.keep)
     t0 = time.monotonic()

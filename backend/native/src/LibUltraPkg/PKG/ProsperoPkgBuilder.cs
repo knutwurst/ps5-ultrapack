@@ -2808,7 +2808,7 @@ public static class ProsperoPkgBuilder
 				ComputeContentDigest(pkg, pfs_image_digest, flag)
 			}
 		};
-		if (flag && !(SourceHooks.StrictOfficial && pkg.Header.content_type == 32))
+		if (flag && pkg.Header.content_type != 32)
 		{
 			dictionary[GeneralDigest.GameDigest] = pfs_image_digest;
 			dictionary[GeneralDigest.TargetDigest] = pfs_image_digest;

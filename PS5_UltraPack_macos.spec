@@ -41,7 +41,7 @@ _BACKEND_REQUIRED = [
     _os.path.join("native", "ampr-ng", "libSceAmpr.sprx"), _os.path.join("native", "ampr-ng", "LICENSE.ampr-emu-ng"),
     _os.path.join("mkpfs", "cli.py"), _os.path.join("mkpfs", "pfs.py"),
     _os.path.join("unrar", "__init__.py"), _os.path.join("unrar", "rarfile.py"),
-    _os.path.join("native", "ffpfsc-pkg-tool"),
+    _os.path.join("native", "ultrapkg-tool"),
     _os.path.join("native", _MAGICK),   # loaded from the tool's folder
     _os.path.join("native", "7zz"), _os.path.join("native", "LICENSE.7-Zip.macos"),   # FETCH_7ZIP.sh
     _os.path.join("native", "libcrypto.3.dylib"), _os.path.join("native", "libssl.3.dylib"),   # BUILD_OPENSSL.sh
@@ -197,7 +197,7 @@ def _min_macos() -> str:
     import subprocess, sys
     found = []
     native = _os.path.join("backend", "native")
-    for binary in (sys.executable, _os.path.join(native, "7zz"), _os.path.join(native, "ffpfsc-pkg-tool"),
+    for binary in (sys.executable, _os.path.join(native, "7zz"), _os.path.join(native, "ultrapkg-tool"),
                    _os.path.join(native, _MAGICK), _os.path.join(native, "libcrypto.3.dylib")):
         try:
             out = subprocess.run(["otool", "-l", _os.path.realpath(binary)], capture_output=True,

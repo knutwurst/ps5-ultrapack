@@ -15,7 +15,7 @@ if [[ ! -x "${DOTNET}" ]]; then
     exit 1
 fi
 
-SRC="backend/native/src/ffpfsc-pkg-tool"
+SRC="backend/native/src/ultrapkg-tool"
 OUT="${SRC}/out"
 rm -rf "${OUT}"
 case "${MACOS_ARCH:-$(uname -m)}" in
@@ -27,10 +27,10 @@ esac
 rm -f backend/native/Magick.Native-Q8-*.dll.dylib
 "${DOTNET}" publish "${SRC}/PkgTool.csproj" -c Release -r "${RID}" --self-contained true -o "${OUT}"
 
-for f in ffpfsc-pkg-tool "${MAGICK}"; do
+for f in ultrapkg-tool "${MAGICK}"; do
     # rm first: macOS remembers the old signature per inode and kills the new binary
     rm -f "backend/native/${f}"
     cp "${OUT}/${f}" "backend/native/${f}"
 done
-chmod +x backend/native/ffpfsc-pkg-tool
-backend/native/ffpfsc-pkg-tool version | head -1
+chmod +x backend/native/ultrapkg-tool
+backend/native/ultrapkg-tool version | head -1

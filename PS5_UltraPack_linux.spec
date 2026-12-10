@@ -37,7 +37,7 @@ _BACKEND_REQUIRED = [
     _os.path.join("native", "ampr-ng", "libSceAmpr.sprx"), _os.path.join("native", "ampr-ng", "LICENSE.ampr-emu-ng"),
     _os.path.join("mkpfs", "cli.py"), _os.path.join("mkpfs", "pfs.py"),
     _os.path.join("unrar", "__init__.py"), _os.path.join("unrar", "rarfile.py"),
-    _os.path.join("native", "ffpfsc-pkg-tool"),
+    _os.path.join("native", "ultrapkg-tool"),
     _os.path.join("native", "Magick.Native-Q8-x64.dll.so"),   # loaded from the tool's folder
     _os.path.join("native", "7zz"), _os.path.join("native", "LICENSE.7-Zip.linux"),   # BUILD_LINUX_APP.sh
     _os.path.join("native", "LICENSE.LibProsperoPkg"),

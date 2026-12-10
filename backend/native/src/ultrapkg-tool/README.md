@@ -1,6 +1,6 @@
-# ffpfsc-pkg-tool — source
+# ultrapkg-tool source
 
-`backend/native/ffpfsc-pkg-tool` is a self-contained, single-file .NET 9 executable
+`backend/native/ultrapkg-tool` is a self-contained, single-file .NET 9 executable
 (macOS arm64 or x86_64), with its one native library `Magick.Native-Q8-arm64.dll.dylib` (or `-x64`) beside it,
 that the app calls for everything fPKG: `build`, `extract-inner`,
 `extract-outer`, `list-inner`, `inspect`, `validate`, `version`. This folder holds the part
@@ -52,7 +52,7 @@ reflection-based System.Text.Json off and crashed the anonymous types the comman
 - `PkgTool.csproj` — the publish settings: self-contained single file without bundle
   compression (compressed, every multithreaded pass crashed; 82 MB instead of 38), no ReadyToRun,
   the native ImageMagick library next to the executable rather than bundled (a bundled
-  one is unpacked into `~/.net/ffpfsc-pkg-tool/<hash>/` on first run, a new ~27 MB folder
+  one is unpacked into `~/.net/ultrapkg-tool/<hash>/` on first run, a new ~27 MB folder
   per build that nothing removes; the tool deletes folders left by older builds), no trimming (Magick.NET's Prospero-facing path is reflection-driven; trimming pruned
   the types the DDS conversion needs). Magick.NET is required — LibUltraPkg calls it
   to convert `sce_sys/icon0.png` into the `sce_sys/icon0.dds` CNT entry the console needs
@@ -81,13 +81,13 @@ source is kept in the repo.
 
    It runs `dotnet publish PkgTool.csproj -c Release -r osx-arm64 --self-contained true -o out`
    (`-r osx-x64` on Intel or with `MACOS_ARCH=x86_64`)
-   and replaces `backend/native/ffpfsc-pkg-tool` and `backend/native/Magick.Native-Q8-arm64.dll.dylib`
+   and replaces `backend/native/ultrapkg-tool` and `backend/native/Magick.Native-Q8-arm64.dll.dylib`
    by delete + copy (copying over a signed binary in place can make macOS kill it on launch).
    Neither file is tracked in git; `BUILD_MACOS_APP.sh` runs the script first.
 4. Prove it before shipping — the whole harness can run against any candidate binary:
 
    ```bash
-   FFPFSC_PKG_TOOL=/path/to/out/ffpfsc-pkg-tool python backend/tests/test_fpkg_pipelines.py
+   FFPFSC_PKG_TOOL=/path/to/out/ultrapkg-tool python backend/tests/test_fpkg_pipelines.py
    ```
 
 `bin/`, `obj/` and `out/` are ignored by git here and in `../LibUltraPkg/`, and so are the two built files in `backend/native/`.

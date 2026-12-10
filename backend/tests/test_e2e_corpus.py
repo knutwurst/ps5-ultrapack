@@ -45,8 +45,8 @@ class E2E:
 
     def tool(self) -> Path:
         if self.app:
-            return next(self.app.rglob("ffpfsc-pkg-tool"))
-        return REPO / "backend" / "native" / "ffpfsc-pkg-tool"
+            return next(self.app.rglob("ultrapkg-tool"))
+        return REPO / "backend" / "native" / "ultrapkg-tool"
 
     def check(self, name: str, ok: bool, detail: str = "") -> bool:
         self.results.append({"check": name, "ok": bool(ok), "detail": detail[:2000]})

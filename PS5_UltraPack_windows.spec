@@ -26,7 +26,7 @@ _BACKEND_SKIP_DIRS = {
 _BACKEND_SKIP_FILES = {".gitignore", ".DS_Store", "setup.py", "pyproject.toml", "_unrar.cpp"}
 # The macOS build's parts share backend/ with these.
 _BACKEND_SKIP_SUFFIXES = (".pyc", ".pyo", ".md", ".so", ".dylib")
-_BACKEND_SKIP_FILES_MAC = {_os.path.join("native", "ffpfsc-pkg-tool"), _os.path.join("native", "7zz"),
+_BACKEND_SKIP_FILES_MAC = {_os.path.join("native", "ultrapkg-tool"), _os.path.join("native", "7zz"),
                            _os.path.join("native", "LICENSE.7-Zip.macos"), _os.path.join("native", "LICENSE.OpenSSL")}
 # fail early: a bundle missing any of these is broken
 _BACKEND_REQUIRED = [
@@ -37,7 +37,7 @@ _BACKEND_REQUIRED = [
     _os.path.join("native", "ampr-ng", "libSceAmpr.sprx"), _os.path.join("native", "ampr-ng", "LICENSE.ampr-emu-ng"),
     _os.path.join("mkpfs", "cli.py"), _os.path.join("mkpfs", "pfs.py"),
     _os.path.join("unrar", "__init__.py"), _os.path.join("unrar", "rarfile.py"),
-    _os.path.join("native", "ffpfsc-pkg-tool.exe"),
+    _os.path.join("native", "ultrapkg-tool.exe"),
     _os.path.join("native", "Magick.Native-Q8-x64.dll"),   # loaded from the tool's folder
     _os.path.join("native", "7za.exe"), _os.path.join("native", "LICENSE.7-Zip.windows"),   # FETCH_7ZIP.sh
     _os.path.join("native", "LICENSE.LibProsperoPkg"),

@@ -4,6 +4,7 @@
 import filecmp
 import os
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -301,6 +302,38 @@ class PackAndRead(unittest.TestCase):
         rows = Z.read_ampr_index(out.read_bytes())
         self.assertEqual(rows["/app0/data/a.bin"], 600_000)
         self.assertEqual(rows["/app0/Ü/ä b.dat"], 10_000)
+
+
+class RuntimePin(unittest.TestCase):
+    def test_pin_matches_fetch_script(self):
+        import re
+        import lz4_packs
+        sh = (BACKEND.parent / "FETCH_AMPR_EMU.sh").read_text()
+        self.assertEqual(re.search(r"^NG_VER=(\S+)", sh, re.M).group(1), Z.RUNTIME_VERSION)
+        self.assertEqual(re.search(r"^NG_SPRX_SHA=(\S+)", sh, re.M).group(1), Z.RUNTIME_SHA256)
+        self.assertEqual(lz4_packs.RUNTIME_VERSION, Z.RUNTIME_VERSION)
+        gui = (BACKEND.parent / "PS5_UltraPack.py").read_text()
+        self.assertEqual(re.search(r'^ZSTD_RUNTIME_VERSION = "([^"]+)"', gui, re.M).group(1), Z.RUNTIME_VERSION)
+
+    def test_other_runtime_refused(self):
+        import unittest.mock
+        import lz4_packs
+        d = Path(tempfile.mkdtemp(prefix="zstd_pin_"))
+        try:
+            (d / "native" / "ampr-ng").mkdir(parents=True)
+            (d / "native" / "ampr-ng" / Z.RUNTIME_NAME).write_bytes(b"an older runtime")
+            with unittest.mock.patch.object(Z, "_HERE", d):
+                with self.assertRaisesRegex(Z.ZstdPackError, "is not ampr-emu-ng " + re.escape(Z.RUNTIME_VERSION)):
+                    Z.runtime_path()
+                with self.assertRaisesRegex(lz4_packs.Lz4Error, "is not ampr-emu-ng"):
+                    lz4_packs.runtime_path()
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    @unittest.skipUnless(HAVE_RUNTIME, "run ./FETCH_AMPR_EMU.sh for the ampr-emu-ng runtime")
+    def test_bundled_runtime_is_the_pin(self):
+        import hashlib
+        self.assertEqual(hashlib.sha256(Z.runtime_path().read_bytes()).hexdigest(), Z.RUNTIME_SHA256)
 
 
 @unittest.skipUnless(HAVE_RUNTIME, "run ./FETCH_AMPR_EMU.sh for the ampr-emu-ng runtime")

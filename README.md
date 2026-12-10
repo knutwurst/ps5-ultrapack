@@ -110,7 +110,7 @@ In Add job, tick **LZ4 asset packs** or **zstd packs** under "Change the content
 
 Every packed file is compared with the original before the originals go. A game that would shrink by less than 5 % stays as it is. **Unpack** turns a packed game back into plain files and works into any output; Add job picks it by itself when the source already holds packs.
 
-On the console, turn off fakelib updates in ShadowMountPlus, or it replaces the game's runtime with its own `libSceAmpr.sprx`. Keep the original until the game ran.
+In ShadowMountPlus, turn on **Ignore global fakelib** for the game and turn off emulator updates, otherwise it replaces the bundled runtime. Keep the original until the game ran.
 
 The zstd packs follow format version 1 of ampr-emu-ng and ps5-dump-forge. ps5-dump-forge's writer makes byte-identical volumes from the same files, and ampr-emu-ng's own index and mount code accepts the result.
 
@@ -279,7 +279,7 @@ This isn't a fork, but it builds on a lot of other people's work. Thanks to:
 
 - [Bizkut](https://github.com/bizkut/ps5-ffpfs-cli) for ps5-ffpfs-cli. `backend/cli.py` started out as its backend wrapper.
 - [PSBrew](https://github.com/PSBrew/MkPFS) for MkPFS, which does the PFS images and compression (bundled, 1.0.0).
-- [SvenGDK](https://github.com/SvenGDK/LibProsperoPKG) for LibProsperoPkg, used for building and reading `.pkg` files, and [drakmor](https://github.com/drakmor/LibProsperoPkg) for the fork (1.2.0) that LibUltraPkg, UltraPack's own fork in `backend/native/src/LibUltraPkg/`, is based on. My tool around it and its PlayGo writer are in `backend/native/src/ffpfsc-pkg-tool/`.
+- [SvenGDK](https://github.com/SvenGDK/LibProsperoPKG) for LibProsperoPkg, used for building and reading `.pkg` files, and [drakmor](https://github.com/drakmor/LibProsperoPkg) for the fork (1.2.0) that LibUltraPkg, UltraPack's own fork in `backend/native/src/LibUltraPkg/`, is based on. My tool around it and its PlayGo writer are in `backend/native/src/ultrapkg-tool/`.
 - [maxton](https://github.com/maxton/LibOrbisPkg) for LibOrbisPkg, which reads and edits PS4 packages here and on which parts of LibProsperoPkg are built.
 - The ps5-payload-dev / flatz lineage for `make_fself` (BSD-3).
 - RARLAB for [UnRAR](https://www.rarlab.com/), vendored as C++ source for the RAR module.

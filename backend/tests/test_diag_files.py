@@ -34,6 +34,14 @@ def _elf(seed: int) -> bytes:
     return body + b"\x00" * (0x4000 - len(body)) + bytes([seed]) * 0x2000
 
 
+def _png_1x1() -> bytes:
+    import binascii, struct, zlib
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", binascii.crc32(tag + data) & 0xFFFFFFFF)
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff")) + chunk(b"IEND", b"")
+
+
 class DiagFilesTest(unittest.TestCase):
     def setUp(self):
         self.td = Path(tempfile.mkdtemp(prefix="diag_test_"))
@@ -43,6 +51,7 @@ class DiagFilesTest(unittest.TestCase):
             "contentId": CID, "titleId": TID, "applicationDrmType": "standard", "contentVersion": "01.000.000",
             "masterVersion": "01.00", "attribute": 0,
             "localizedParameters": {"defaultLanguage": "en-US", "en-US": {"titleName": "Probe"}}}))
+        (src / "sce_sys/icon0.png").write_bytes(_png_1x1())
         (src / "eboot.bin").write_bytes(_elf(1))
         (src / "fakelib/libSceAgc.sprx").write_bytes(_elf(2))
         (src / "data/a.bin").write_bytes(b"\xff" * 300000)

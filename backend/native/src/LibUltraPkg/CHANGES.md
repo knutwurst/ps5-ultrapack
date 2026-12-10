@@ -14,7 +14,7 @@ they became source code here. The numbers are the patch numbers used in the chan
 commits.
 
 The informational version is `1.2.0+a3ee4c1a6c37c6689717416c4962fa544e063e2c.ultrapack`, so
-`ffpfsc-pkg-tool version` shows that this is the changed library.
+`ultrapkg-tool version` shows that this is the changed library.
 
 ## Kept files
 
@@ -147,10 +147,12 @@ Found by three independent reviews of the fork; each has a regression test in `.
   ends exactly on a 256 KiB boundary.
 - **Scenario images.** `playgo-scenarioNN.png` and `.dds` from the source go into the CNT; the
   generated placeholders only fill scenarios without an image.
-- **Strict switch (console test, off by default).** `SourceHooks.StrictOfficial` writes 0xFF into the
-  direct block pointers 1 to 11 of the inode-table dinode when the table spans more than one block,
-  leaves the game and target digests empty for an application, and sets the NON_GAME content flag
-  when param.json's applicationCategoryType has bits above 0xFFFF.
+- **Inode-table pointers.** The direct block pointers 1 to 11 of the inode-table dinode are 0xFF when
+  the table spans more than one block.
+- **App digests.** An application leaves the game and target digests of the general digests empty;
+  a patch keeps them.
+- **Strict switch (console test, off by default).** `SourceHooks.StrictOfficial` sets the NON_GAME
+  content flag when param.json's applicationCategoryType has bits above 0xFFFF.
 
 ## Deliberate differences from official packages
 
