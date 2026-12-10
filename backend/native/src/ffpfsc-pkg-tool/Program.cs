@@ -894,7 +894,7 @@ internal static partial class Program
                 var head = ms.GetBuffer();
                 uint magic = ms.Length < 4 ? 0u : (uint)(head[0] | (head[1] << 8) | (head[2] << 16) | (head[3] << 24));
                 Ok("inner.decode", $"eboot.bin read through the PFS ({eboot.size:N0} bytes)");
-                // 0xEEF51454 = fake-self (MakeFself, Sony SELFs). 0x1D3D154F is the PS4 magic that backport
+                // 0xEEF51454 = fake-self (MakeFself, official SELFs). 0x1D3D154F is the PS4 magic that backport
                 // tools write; LibUltraPkg turns it into the PS5 one when it builds (rewriteMagic), a package
                 // built elsewhere keeps it. Whether a console starts such a package is not known: a warning
                 if      (magic == 0xEEF51454u) Ok("eboot.magic", "SCE fake-self (0xEEF51454) — good");
@@ -1518,9 +1518,9 @@ internal static partial class Program
             KrakenMaxDegreeOfParallelism = 0,
             LegacyZlibMaxDegreeOfParallelism = 0,
             // the PS5 debug loader only takes the plaintext-no-auth outer PFS (0x000D); an AES-XTS
-            // wrap installs fine and then fails with CE-100096-6. Sony's tools do the same
+            // wrap installs fine and then fails with CE-100096-6. Official debug packages use the same mode
             PublisherImageMode = ProsperoPublisherImageMode.PlaintextNoAuth,
-            // Sony puts every launch-time file in chunk 0; the source's playgo-chunk.dat overrides
+            // official packages keep every launch-time file in chunk 0; the source's playgo-chunk.dat overrides
             PlayGoChunkCount = 1,
             // the source's set is never copied verbatim; the library rebuilds its ranges for this image
             PreserveSourcePlayGoLayout = true,
@@ -1607,7 +1607,7 @@ internal static partial class Program
                 }
                 case "--playgo-chunks":
                 {
-                    // only for a generated set: Sony packs everything into chunk 0; a source playgo-chunk.dat wins
+                    // only for a generated set: official packages hold everything in chunk 0; a source playgo-chunk.dat wins
                     var v = Need(args, ref i, a);
                     if (!int.TryParse(v, out int chunks) || chunks < 1 || chunks > MaxPlayGoChunks)
                         throw new ArgumentException($"--playgo-chunks needs an integer 1..{MaxPlayGoChunks}");
@@ -2358,7 +2358,7 @@ internal static partial class Program
                 if (prop.Name == "attribute") { w.WriteNumber("attribute", newAttr); attrWritten = true; }
                 else if (drmTo != null && prop.Name == "applicationDrmType") w.WriteString("applicationDrmType", drmTo);
                 else prop.WriteTo(w);
-                // Sony's order: attribute right after applicationDrmType
+                // the order of official packages: attribute right after applicationDrmType
                 if (addAttr && !attrWritten && prop.Name == "applicationDrmType") { w.WriteNumber("attribute", newAttr); attrWritten = true; }
             }
             if (addAttr && !attrWritten) w.WriteNumber("attribute", newAttr);

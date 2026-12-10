@@ -85,7 +85,7 @@ internal static partial class Program
         public Dictionary<long, (long block, int off)> Parent = [];
         public long DinodeBlock;
         public int HeaderSlot;
-        public bool HeaderHashOk;  // hash at 0x380 matches; Sony-built images carry one
+        public bool HeaderHashOk;  // hash at 0x380 matches; official images carry one
     }
 
     static byte[] KsReadPlain(FileStream f, KsSite s, long block)
