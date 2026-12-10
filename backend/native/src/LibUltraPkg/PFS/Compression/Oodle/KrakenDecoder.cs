@@ -798,7 +798,7 @@ internal static class KrakenDecoder
 	{
 		for (int i = 0; i < count; i++)
 		{
-			offs[i] = (sbyte)extra[i] - offs[i] * scale;
+			offs[i] = scale * offs[i] - extra[i];
 		}
 	}
 
@@ -1142,6 +1142,10 @@ internal static class KrakenDecoder
 			return -1;
 		}
 		int num3 = bits.P - (24 - bits.BitPos) / 8;
+		if (num3 > num)
+		{
+			return -1;
+		}
 		if (num2 == 1)
 		{
 			byte b = array2[0];

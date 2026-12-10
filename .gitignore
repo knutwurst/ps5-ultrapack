@@ -31,6 +31,8 @@ backend/native/src/LibOrbisPkg/bin/
 backend/native/src/LibOrbisPkg/obj/
 backend/native/src/LibUltraPkg/bin/
 backend/native/src/LibUltraPkg/obj/
+backend/native/src/LibUltraPkg.Tests/bin/
+backend/native/src/LibUltraPkg.Tests/obj/
 # the library's embedded resources are sources, whatever a global ignore says about *.bin or *.hex
 !backend/native/src/LibUltraPkg/Resources/*
 

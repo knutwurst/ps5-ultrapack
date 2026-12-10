@@ -19,4 +19,5 @@ using System.Security.Permissions;
 [assembly: AssemblyTitle("LibUltraPkg")]
 [assembly: InternalsVisibleTo("PprPfsKrakenTool")]
 [assembly: InternalsVisibleTo("LibProsperoPkg.Gui")]
+[assembly: InternalsVisibleTo("LibUltraPkg.Tests")]
 [assembly: AssemblyVersion("1.2.0.0")]
