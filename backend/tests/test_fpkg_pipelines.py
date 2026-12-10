@@ -1579,7 +1579,7 @@ def test_non_ascii_names(r: Runner):
         rc, _ = r.run_tool(["extract-inner", str(pkg), str(x)])
         same = rc == 0 and all((x / rel).is_file() and (x / rel).read_bytes() == data for rel, data in names.items())
         r.check("names.utf8.extract", same, "every file back under its own name with its own bytes", f"rc={rc}")
-        spaced = [rel for rel in names if rel != rel.strip()]
+        spaced = [rel for rel in names if rel.rsplit("/", 1)[-1] != rel.rsplit("/", 1)[-1].strip()]
         members = r.work / "names_utf8_members.txt"
         members.write_text("".join(f"{rel}\n" for rel in spaced), encoding="utf-8")
         shutil.rmtree(x, ignore_errors=True)
