@@ -134,6 +134,7 @@ I've tested this on a retail PS5 on firmware 11.60 with kstuff-lite: both homebr
 
 - Any input can become a `.pkg`. Content ID, title ID, version and title are read from the game's `param.json`. If a folder has none, "More options" asks for them.
 - The app fixes common problems in the working copy before building, such as icons in the wrong format, stale DDS files or a PlayGo set that doesn't match the files. A broken `param.json` or an empty `eboot.bin` stops the build with a message.
+- Unreal Engine games that tie their files to PlayGo chunks get every chunk their config names, up to 1000, and each file goes into its own chunk, the way official packages are laid out. Games that spread their videos or levels over hundreds of chunks build and run.
 - Every build is checked afterwards (container, signatures, PlayGo, images, license, NP files, versions, eboot). If something is off, the log tells you which check failed.
 - Compression uses Kraken, level 0 to 13 (default 4). Higher levels take a lot longer for very little gain.
 - It also works the other way round: a `.pkg` with "Folder" as output unpacks the whole game including `sce_sys`. Building that folder again gives the same file byte for byte.

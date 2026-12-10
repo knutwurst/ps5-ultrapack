@@ -22,7 +22,7 @@ namespace PkgTool;
 
 internal static partial class Program
 {
-    const string ToolVersion = "2.8.0";
+    const string ToolVersion = "2.8.1";
     // the PlayGo format allows 1..1000 chunks; library patch 12 lifts LibProsperoPkg's 255 to that
     const int MaxPlayGoChunks = 1000;
 
