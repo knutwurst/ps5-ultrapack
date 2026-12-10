@@ -7,5 +7,6 @@ static partial class Program
     static void Register()
     {
         KrakenDecoderTests();
+        PlayGoTests();
     }
 }

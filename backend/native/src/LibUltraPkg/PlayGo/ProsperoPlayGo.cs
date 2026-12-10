@@ -1247,6 +1247,10 @@ public static class ProsperoPlayGo
 				{
 					throw new InvalidDataException("Source PlayGo FICM has an invalid chunk ID or reserved byte.");
 				}
+				if (num6 >= byte.MaxValue)
+				{
+					throw new InvalidDataException($"Source PlayGo FICM assigns a file to chunk {num6}; a kept source set holds chunk IDs 0..254 only.");
+				}
 				dictionary.Add(num5, (byte)num6);
 				flag2 |= num6 != 0;
 				num2 = num5;
@@ -1654,7 +1658,7 @@ public static class ProsperoPlayGo
 		return new ProsperoPlayGoLayoutInfo(chunkCount, scenarioCount, num3, num16, num30);
 	}
 
-	private static int ValidateFicm(ReadOnlySpan<byte> data, int chunkCount)
+	internal static int ValidateFicm(ReadOnlySpan<byte> data, int chunkCount)
 	{
 		if (data.Length < 16)
 		{
@@ -1671,15 +1675,15 @@ public static class ProsperoPlayGo
 			throw Invalid("playgo-ficm.dat has an invalid map range.");
 		}
 		int num3 = (int)num2;
+		if (num3 % 2 != 0)
+		{
+			throw Invalid("playgo-ficm.dat has a partial entry.");
+		}
 		for (int i = 0; i < num3; i += 2)
 		{
-			if (data[16 + i] >= chunkCount)
+			if (BinaryPrimitives.ReadUInt16LittleEndian(data[(16 + i)..]) >= chunkCount)
 			{
 				throw Invalid($"FICM entry {i / 2} references a missing PlayGo chunk.");
-			}
-			if (i + 1 < num3 && data[16 + i + 1] != 0)
-			{
-				throw Invalid($"FICM entry {i / 2} has a non-zero reserved byte.");
 			}
 		}
 		return num3;
