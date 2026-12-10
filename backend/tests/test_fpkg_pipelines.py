@@ -1235,6 +1235,36 @@ def test_unreal_chunk_rules(r: Runner):
         shutil.rmtree(src, ignore_errors=True)
 
 
+def test_unreal_config_syntax(r: Runner):
+    # the engine config as the engine reads it: ; and # comment lines, -CustomChunkMapping removes a line,
+    # !CustomChunkMapping clears the list, other sections do not count
+    ini = ("[/Script/Engine.Engine]\n"
+           '+CustomChunkMapping=(Pattern="game/content/paks/pakchunk1-ps5.pak",ChunkId=40,Type=Main)\n'
+           "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+           '+CustomChunkMapping=(Pattern="game/content/paks/pakchunk2-ps5.pak",ChunkId=30,Type=Main)\n'
+           '!CustomChunkMapping=ClearArray\n'
+           '+CustomChunkMapping=(Pattern="game/content/paks/pakchunk1-ps5.pak",ChunkId=1,Type=Main)\n'
+           '; +CustomChunkMapping=(Pattern="game/content/paks/pakchunk1-ps5.pak",ChunkId=9,Type=Main)\n'
+           '# +CustomChunkMapping=(Pattern="game/content/paks/pakchunk1-ps5.pak",ChunkId=11,Type=Main)\n'
+           '+CustomChunkMapping=(Pattern="game/content/paks/pakchunk3-ps5.pak",ChunkId=20,Type=Main)\n'
+           '-CustomChunkMapping=(Pattern="game/content/paks/pakchunk3-ps5.pak",ChunkId=20,Type=Main)\n').encode()
+    src = r.work / "ue_syntax"; shutil.rmtree(src, ignore_errors=True)
+    paks = src / "game" / "content" / "paks"; paks.mkdir(parents=True)
+    make_ue_pak(paks / "pakchunk0-ps5.pak", {"Game/Platforms/PS5/Config/PS5Engine.ini": ini})
+    for n in (1, 2, 3):
+        (paks / f"pakchunk{n}-ps5.pak").write_bytes(os.urandom(100))
+    try:
+        rc, out = r.run_tool(["ue-chunks", str(src)])
+        res = json.loads(out) if rc == 0 else {}
+        got = {a["path"]: a["chunk"] for a in res.get("assign", [])}
+        want = {"game/content/paks/pakchunk1-ps5.pak": 1, "game/content/paks/pakchunk2-ps5.pak": 2,
+                "game/content/paks/pakchunk3-ps5.pak": 3}
+        r.check("ue.syntax.assign", got == want and res.get("chunks") == 4 and len(res.get("mappings", [])) == 1,
+                "comments, removals, a cleared list and other sections leave one mapping", f"{got} {out[:300]}")
+    finally:
+        shutil.rmtree(src, ignore_errors=True)
+
+
 def test_unreal_tiny_chunks(r: Runner):
     # small files of several chunks inside one 64 KiB block: the 64 KiB rounding gives every such chunk change a
     # range that lies inside its neighbours; the build's own check and Verify PKGs must accept that layout
@@ -2535,6 +2565,7 @@ def main():
         ("unreal paks get PlayGo chunks",   test_unreal_paks_get_playgo_chunks),
         ("unreal paks beyond 255 chunks",   test_unreal_paks_beyond_255_chunks),
         ("unreal chunk rules",              test_unreal_chunk_rules),
+        ("unreal config syntax",            test_unreal_config_syntax),
         ("unreal tiny chunks",              test_unreal_tiny_chunks),
         ("source never lost",               test_source_never_lost),
         ("roundtrip byte for byte",         test_roundtrip_byte_for_byte),

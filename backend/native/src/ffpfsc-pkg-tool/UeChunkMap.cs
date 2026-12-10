@@ -65,13 +65,7 @@ static class UeChunkMap
             try
             {
                 foreach (var (name, text) in EngineInis(read, size))
-                    foreach (Match m in Mapping.Matches(text))
-                    {
-                        int id = int.Parse(m.Groups[2].Value);
-                        maps.Add($"{m.Groups[1].Value} -> {id} ({name})");
-                        rules.Add((m.Groups[1].Value, id));
-                        if (id + 1 > best) best = id + 1;
-                    }
+                    ApplyIni(text, name, rules, maps);
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException
                                        || ex is ArgumentOutOfRangeException || ex is IndexOutOfRangeException)
@@ -80,9 +74,49 @@ static class UeChunkMap
             }
             if (maps.Count > 0) break;
         }
+        foreach (var (_, id) in rules)
+            if (id + 1 > best) best = id + 1;
         string why = maps.Count > 0 ? $"{maps.Count} CustomChunkMapping line(s)"
                    : notes.Count > 0 ? string.Join("; ", notes) : "no CustomChunkMapping in the engine config";
         return new Result(Math.Min(best, 1000), why, maps) { Rules = rules };
+    }
+
+    // one engine config in order: only the PS5 target settings count; ; and # start a comment;
+    // + and . add a mapping, - removes the same one, ! clears the list
+    internal static void ApplyIni(string text, string name, List<(string Pattern, int Chunk)> rules, List<string> maps)
+    {
+        bool inSection = false;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim().TrimStart('﻿');
+            if (line.Length == 0 || line[0] == ';' || line[0] == '#') continue;
+            if (line[0] == '[')
+            {
+                inSection = line.EndsWith("TargetSettings]", StringComparison.OrdinalIgnoreCase)
+                            && line.Contains("PS5", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+            if (!inSection) continue;
+            char op = line[0] is '+' or '.' or '-' or '!' ? line[0] : ' ';
+            var body = op == ' ' ? line : line[1..];
+            if (!body.StartsWith("CustomChunkMapping", StringComparison.OrdinalIgnoreCase)) continue;
+            if (op == '!')
+            {
+                rules.Clear(); maps.Clear();
+                continue;
+            }
+            var m = Mapping.Match(body);
+            if (!m.Success || m.Index != 0) continue;
+            var rule = (m.Groups[1].Value, int.Parse(m.Groups[2].Value));
+            if (op == '-')
+            {
+                int at = rules.FindIndex(r => string.Equals(r.Pattern, rule.Item1, StringComparison.OrdinalIgnoreCase) && r.Chunk == rule.Item2);
+                if (at >= 0) { rules.RemoveAt(at); maps.RemoveAt(at); }
+                continue;
+            }
+            rules.Add(rule);
+            maps.Add($"{rule.Item1} -> {rule.Item2} ({name})");
+        }
     }
 
     // the *Engine.ini files of a pak as text
