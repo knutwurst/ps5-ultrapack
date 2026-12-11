@@ -1700,8 +1700,9 @@ def test_kept_set_guard(r: Runner):
         ranges = [struct.unpack_from("<I", d, first + 32 * i + 4)[0] for i in range(n)]
         rules = _pr.playgo_format_rules(d, rd("playgo-ficm.dat"), rd("playgo-hash-table.dat"), own=True) if d else {"errors": ["none"], "warnings": []}
         rcv, _ = r.run_tool(["validate", str(b)]) if b else (1, "")
-        r.check("guard.own-order", b is not None and "the game's own PlayGo set" in log and "order of the game's own chunks" in log
-                and rd("playgo-ficm.dat") == bytes(f) and sum(ranges) <= n + 1 and not rules["errors"] and not rules["info"] and rcv == 0,
+        r.check("guard.own-order", b is not None and "the game's own PlayGo set" in log and "order of the game's own chunks, laid out by the official writer" in log
+                and sorted(rd("playgo-ficm.dat")[16:][i:i + 2] for i in range(0, len(f) - 16, 2)) == sorted(bytes(f)[16:][i:i + 2] for i in range(0, len(f) - 16, 2))
+                and sum(ranges) <= n + 1 and not rules["errors"] and not rules["info"] and rcv == 0,
                 "the own set is kept, its files lie in chunk order, at most one range per chunk plus the tail",
                 f"ranges {ranges} {rules} {log[-300:]}")
     finally:

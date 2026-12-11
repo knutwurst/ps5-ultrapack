@@ -2376,18 +2376,21 @@ internal static partial class Program
             using (var inPkg = innerInPackage && PackageFileName(opts) is string pkgFile
                        ? new InnerInPackage(opts.OutputFolder!, pkgFile, opts.TemporaryDirectory ?? Path.GetTempPath()) : null)
             {
-                if (sourceSetIsOwn && ownChunkOf != null)
+                bool ownLayout = sourceSetIsOwn && ownChunkOf != null && !officialLayout;
+                if (ownLayout)
                 {
-                    var own = ownChunkOf;
-                    LibUltraPkg.Util.SourceHooks.DataChunk = p => own("/" + p);
-                    Console.Error.WriteLine("  [playgo] the file data goes in the order of the game's own chunks");
+                    var own = ownChunkOf!;
+                    PlayGoLayout.Enable(p => own("/" + p), detectedPlayGoChunks, explicitCount: true);
+                    Console.Error.WriteLine("  [playgo] the file data goes in the order of the game's own chunks, laid out by the official writer");
                 }
                 try { result = ProsperoPackageBuilder.Build(opts, logger: Log); }
                 finally
                 {
-                    if (officialLayout) PlayGoLayout.Disable();
+                    if (officialLayout || ownLayout) PlayGoLayout.Disable();
                     LibUltraPkg.Util.SourceHooks.DataChunk = null;
                 }
+                if (ownLayout && PlayGoLayout.Last == null)
+                    throw new InvalidOperationException("the own PlayGo set was to be laid out, but the library never called the PlayGo hook");
                 if (officialLayout && PlayGoLayout.Last == null)
                     throw new InvalidOperationException("the official PlayGo layout was asked for, but the library never called the PlayGo hook");
                 if (inPkg != null && !inPkg.Adopted)
