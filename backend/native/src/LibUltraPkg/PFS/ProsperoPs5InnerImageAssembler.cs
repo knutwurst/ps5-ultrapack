@@ -235,6 +235,8 @@ public sealed class ProsperoPs5InnerImageAssembler
 
 	private readonly IReadOnlyDictionary<string, uint>? _explicitAfids;
 
+	private bool _chunkOrdered;
+
 	private readonly Action<string> _log;
 
 	private readonly CancellationToken _cancellationToken;
@@ -692,6 +694,16 @@ public sealed class ProsperoPs5InnerImageAssembler
 		List<FileNode> list6 = list4.Where((FileNode file) => file.Length == 0).ToList();
 		list4.RemoveAll((FileNode file) => file.Length == 0);
 		List<FileNode> list7;
+		_chunkOrdered = false;
+		if (_explicitAfids == null && SourceHooks.DataChunk is { } dataChunk)
+		{
+			var keyed = list4.Select((FileNode f) => (f, c: dataChunk(f.FullPath.TrimStart('/')))).ToList();
+			if (keyed.Any(k => k.c != 0))
+			{
+				list4 = keyed.OrderBy(k => k.c).Select(k => k.f).ToList();
+				_chunkOrdered = true;
+			}
+		}
 		if (_explicitAfids == null)
 		{
 			list7 = new List<FileNode>();
@@ -2724,11 +2736,15 @@ public sealed class ProsperoPs5InnerImageAssembler
 		goto IL_034d;
 		IL_034d:
 		_log("Inner layout planning: 20% (calculating coalescing and alignment candidates).");
-		if (num4 != 0 && _enableOuterBlockCoalescing && fixedFiles.Length != 0)
+		if (_chunkOrdered)
+		{
+			_log("Inner layout candidates: skipped; the file data stays in PlayGo chunk order.");
+		}
+		if (num4 != 0 && !_chunkOrdered && _enableOuterBlockCoalescing && fixedFiles.Length != 0)
 		{
 			list.Add(Coalesce());
 		}
-		if (num4 != 0 && _enableRelocationAlignmentAdjustment && fixedFiles.Length != 0)
+		if (num4 != 0 && !_chunkOrdered && _enableRelocationAlignmentAdjustment && fixedFiles.Length != 0)
 		{
 			list.Add(Relocate(physicalLayoutPlan));
 			if (list.Count > 1)

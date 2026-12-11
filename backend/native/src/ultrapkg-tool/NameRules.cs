@@ -19,7 +19,7 @@ static class NameRules
     public static readonly Dictionary<string, string> Summary = new()
     {
         ["name-length"] = "names longer than 255 bytes (UTF-8); the format stops at 255",
-        ["name-case"] = "names in one folder that differ only in upper and lower case; the format needs more than that",
+        ["name-case"] = "names in one folder that differ only in letter case; the format needs more than that",
         ["name-chars"] = "names with bytes outside printable ASCII or with one of \" * / : ; < > ? \\ |; official packages use neither",
         ["name-form"] = "names that are empty, only dots, or end in a space or a dot; official packages have none",
         ["path-length"] = "paths longer than 999 bytes from the image root; official packages stay within that",
@@ -64,7 +64,7 @@ static class NameRules
             foreach (var same in folder.GroupBy(FoldAscii, StringComparer.Ordinal).Where(g => g.Count() > 1))
             {
                 var names = same.OrderBy(p => p, StringComparer.Ordinal).ToList();
-                found.Add(new("name-case", true, names[0], $"{string.Join(" and ", names)} differ only in upper and lower case"));
+                found.Add(new("name-case", true, names[0], $"{string.Join(" and ", names)} differ only in letter case"));
             }
         return found;
     }

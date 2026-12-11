@@ -34,11 +34,13 @@ static class PlayGoLayout
         captured = null;
         Last = null;
         LibUltraPkg.Util.SourceHooks.PlayGo = Hook;
+        LibUltraPkg.Util.SourceHooks.DataChunk = assign;
     }
 
     public static void Disable()
     {
         LibUltraPkg.Util.SourceHooks.PlayGo = null;
+        LibUltraPkg.Util.SourceHooks.DataChunk = null;
         chunkOf = null;
         captured = null;
     }

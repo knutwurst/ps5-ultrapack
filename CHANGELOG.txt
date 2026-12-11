@@ -18,6 +18,11 @@ PKG TOOL
   - Validate fails a package with fewer PlayGo chunks than the game's
     CustomChunkMapping asks for; such a game never loads the files mapped
     to the missing chunks. Verify PKGs already flagged it and shows it once.
+  - With the official PlayGo layout the file data lies in chunk order, as in
+    official packages: every chunk is one range and chunk 0 is the head plus
+    the metadata tail. Before, chunk 0 could lie in several ranges, which
+    the official checker calls very fragmented. Games in one chunk build
+    byte for byte as before.
   - File and folder names follow the format's limits. A name over 255
     bytes (UTF-8) or two names in one folder that differ only in upper
     and lower case stop the build before any work, with the path named,

@@ -100,6 +100,13 @@ an Unreal game can tie paks to chunk 530. The limit was 255 in `BuildLanguageChu
 chunk ids as bytes. `BuildLanguageChunkLayout` also gave extents only to one extra chunk per language
 (at most 31); every chunk gets one now.
 
+**14, file data in chunk order.** `SourceHooks.DataChunk` (image path to chunk id) is set by the
+tool's official PlayGo layout. With it the assembler sorts the file data by chunk id before it hands out
+AFIDs, stable, so the order inside a chunk stays as before, as official packages do. It then keeps the
+data in that order: the coalescing and relocation layouts, which move blocks and whole-block files to save
+space, are skipped. Every chunk above 0 is one range and chunk 0 is the head plus the metadata tail. A
+build where every file is in chunk 0, and the library layout, are unchanged byte for byte.
+
 ## Fixes after the reviews (2026-12-10)
 
 Found by three independent reviews of the fork; each has a regression test in `../LibUltraPkg.Tests` or
@@ -174,11 +181,6 @@ Found by three independent reviews of the fork; each has a regression test in `.
 - File and folder names outside the official character set (printable ASCII without " * / : ; < > ? \ |)
   are kept as their UTF-8 bytes and only warned about; names over 255 bytes and names that differ only in
   case are refused.
-
-## Open differences from official packages
-
-- With the official PlayGo layout, file data keeps the source order instead of chunk order, so chunk 0
-  can lie in more than 2 ranges; the official checker warns about such a chunk as very fragmented.
 
 ## Removed
 

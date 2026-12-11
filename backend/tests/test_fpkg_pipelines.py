@@ -1484,6 +1484,90 @@ def test_playgo_own_set(r: Runner):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def test_playgo_chunk_order(r: Runner):
+    # official layout: file data stable-sorted by chunk, so chunk 0 is head + tail and every other chunk one range
+    sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+    rules = "".join(f'+CustomChunkMapping=(Pattern="game/content/paks/pakchunk{n}-ps5.pak",ChunkId={n},Type=Main)\n'
+                    for n in (1, 2, 3)) + '+CustomChunkMapping=(Pattern="game/movies/*",ChunkId=2,Type=Main)\n'
+    sys.path.insert(0, str(BACKEND))
+    import ps5_repair as _pr
+    made = []
+
+    def ranges_per_chunk(pkg: Path, tag: str) -> tuple[list[int], dict]:
+        x = r.work / f"order_{tag}_x"; made.append(x); shutil.rmtree(x, ignore_errors=True)
+        mf = r.work / f"order_{tag}.txt"; made.append(mf)
+        mf.write_text("sce_sys/playgo-chunk.dat\nsce_sys/playgo-ficm.dat\nsce_sys/playgo-hash-table.dat\n", encoding="utf-8")
+        r.run_tool(["extract-inner", str(pkg), str(x), "--members", str(mf)])
+        rd = lambda n: (x / "sce_sys" / n).read_bytes() if (x / "sce_sys" / n).is_file() else b""
+        d = rd("playgo-chunk.dat")
+        if len(d) < 0x100:
+            return [], {"errors": ["no playgo-chunk.dat"], "warnings": []}
+        n, first = struct.unpack_from("<H", d, 0x0A)[0], struct.unpack_from("<I", d, 0xC0)[0]
+        return ([struct.unpack_from("<I", d, first + 32 * c + 4)[0] for c in range(n)],
+                _pr.playgo_format_rules(d, rd("playgo-ficm.dat"), rd("playgo-hash-table.dat")))
+
+    def build(src: Path, tag: str, *extra: str) -> tuple[int, str, Path | None]:
+        rc, log, out = _ue_build(r, src, "--deterministic", *extra)
+        made.append(out.with_name(out.name + tag)); shutil.rmtree(made[-1], ignore_errors=True); out.rename(made[-1])
+        return rc, log, next(made[-1].glob("*.pkg"), None)
+
+    try:
+        src = _ue_game(r, "order_game", sec + rules, {"pakchunk1-ps5.pak": 90000, "pakchunk2-ps5.pak": 80000,
+                                                      "pakchunk3-ps5.pak": 70000, "pakchunk1-ps5.ucas": 60000})
+        made.append(src)
+        (src / "game" / "movies").mkdir(); (src / "game" / "movies" / "intro.mp4").write_bytes(os.urandom(120000))
+        (src / "sce_module").mkdir(exist_ok=True)
+        shutil.copy2(src / "eboot.bin", src / "sce_module" / "libextra.prx")
+        (src / "zz").mkdir(); (src / "zz" / "late.bin").write_bytes(os.urandom(50000))
+        rc, log, a = build(src, "a")
+        if not r.check("order.build", rc == 0 and a is not None, "built", log[-300:]):
+            return
+        counts, rules_ok = ranges_per_chunk(a, "a")
+        r.check("order.ranges", counts == [2, 1, 1, 1] and not rules_ok["errors"] and not rules_ok["warnings"]
+                and "stays in PlayGo chunk order" in log,
+                "chunk 0 = head + tail, chunks 1..3 one range each, no rule warnings", f"{counts} {rules_ok} {log[-300:]}")
+        rc, log2, b = build(src, "b")
+        r.check("order.deterministic", b is not None and a.read_bytes() == b.read_bytes(), "two builds byte for byte the same")
+        x = r.work / "order_full_x"; made.append(x); shutil.rmtree(x, ignore_errors=True)
+        r.run_tool(["extract-inner", str(a), str(x)])
+        files = [p.relative_to(src) for p in src.rglob("*") if p.is_file() and p.parts[len(src.parts)] != "sce_sys"]
+        bad = [str(f) for f in files if not ((x / f).is_file() and (x / f).read_bytes() == (src / f).read_bytes())]
+        r.check("order.content", set(bad) <= {"eboot.bin", str(Path("sce_module") / "libextra.prx")},
+                "every file comes back byte for byte (the executables get signed)", f"{len(files)} files, differ: {bad}")
+        rc, log3, c = build(a, "c")
+        counts_c, _ = ranges_per_chunk(c, "c") if c else ([], {})
+        r.check("order.pkg-source", c is not None and counts_c == [2, 1, 1, 1] and c.read_bytes() == a.read_bytes(),
+                "a rebuild from the package keeps the order, byte for byte", log3[-300:])
+        ff = r.work / "order_img"; made.append(ff); shutil.rmtree(ff, ignore_errors=True); ff.mkdir()
+        rc_img, _ = r.run_cli([str(src), str(ff), "--pack", "--overwrite"])
+        img = next(ff.glob("*.ffpfsc"), None)
+        rc, log4, d = build(img, "d") if img else (1, "no .ffpfsc", None)
+        counts_d, _ = ranges_per_chunk(d, "d") if d else ([], {})
+        r.check("order.image-source", d is not None and counts_d == [2, 1, 1, 1],
+                "a build from an .ffpfsc image keeps the order", log4[-300:])
+        rc, log5, e = build(src, "e", "--playgo-layout", "library", "--playgo-chunks", "4")
+        r.check("order.library-untouched", e is not None and "stays in PlayGo chunk order" not in log5,
+                "the library layout keeps its order", log5[-300:])
+        xe = r.work / "order_lib_x"; made.append(xe); shutil.rmtree(xe, ignore_errors=True)
+        if e:
+            r.run_tool(["extract-inner", str(e), str(xe)])
+        tree = lambda root: {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*")
+                             if p.is_file() and not p.relative_to(root).parts[0] == "sce_sys"}
+        r.check("order.only-positions", e is not None and tree(x) == tree(xe),
+                "the official and the library layout hold the same files, byte for byte")
+        plain = r.work / "order_plain"; made.append(plain); shutil.rmtree(plain, ignore_errors=True)
+        shutil.copytree(fetch_hbt(r.work / "hbt"), plain)
+        rc, log6, f1 = build(plain, "f")
+        r.check("order.single-chunk-untouched", f1 is not None and "stays in PlayGo chunk order" not in log6,
+                "a one-chunk game is laid out as before", log6[-300:])
+    finally:
+        for d_ in made:
+            if d_.is_dir():
+                shutil.rmtree(d_, ignore_errors=True)
+            else:
+                d_.unlink(missing_ok=True)
+
+
 def test_unreal_layout_guards(r: Runner):
     sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
     rule = lambda pak, n: f'+CustomChunkMapping=(Pattern="game/content/paks/{pak}",ChunkId={n},Type=Main)\n'
@@ -1652,7 +1736,7 @@ def test_name_limits(r: Runner):
         rc, log = r.run_tool(["build", str(src), str(out_dir), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
                               "--title-id", "PPSA99099", "--kraken-backend", "builtin"])
         r.check("names.build-refused", rc == 5 and not any(out_dir.glob("*.pkg")) and "nothing was built" in log
-                and (("262 bytes" in log) if long_ok else True) and (("differ only in upper and lower case" in log) if twins_ok else True),
+                and (("262 bytes" in log) if long_ok else True) and (("differ only in letter case" in log) if twins_ok else True),
                 "the build stops before any work and names the path", log[-400:])
     finally:
         for d in (src, out_dir):
@@ -3173,6 +3257,7 @@ def main():
         ("extract-outer default",            test_extract_outer_default),
         ("non-ASCII names round trip",      test_non_ascii_names),
         ("name limits",                     test_name_limits),
+        ("PlayGo chunk order",              test_playgo_chunk_order),
         ("damaged blocks refused",          test_damaged_blocks_refused),
         ("cut packages refused",            test_cut_package_refused),
         ("empty folders extracted",         test_empty_folders_extracted),

@@ -20,6 +20,8 @@ public static class SourceHooks
 
 	public static Func<object, object?>? PlayGo;
 
+	public static Func<string, int>? DataChunk;
+
 	public static bool StrictOfficial;
 
 	private static readonly string[] JunkNames =
