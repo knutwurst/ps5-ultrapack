@@ -55,8 +55,10 @@ def playgo_chunks_without_extent(data: bytes | None) -> list[int]:
     return [i for i in range(n) if not struct.unpack_from("<H", data, first + 32 * i + 4)[0]]
 
 
-def playgo_format_rules(chunk_dat: bytes | None, ficm: bytes | None = None, hash_table: bytes | None = None) -> dict:
-    """playgo-chunk.dat (and the file map) against the rules of the PlayGo format: {'errors', 'warnings'}"""
+def playgo_format_rules(chunk_dat: bytes | None, ficm: bytes | None = None, hash_table: bytes | None = None,
+                        need: int | None = None) -> dict:
+    """playgo-chunk.dat (and the file map) against the rules of the PlayGo format: {'errors', 'warnings'};
+    need: the chunks the game's CustomChunkMapping asks for"""
     errors, warnings = [], []
     d = chunk_dat or b""
     if len(d) < 0x100 or d[:4] != b"plgx":
@@ -65,6 +67,8 @@ def playgo_format_rules(chunk_dat: bytes | None, ficm: bytes | None = None, hash
     u32 = lambda o: struct.unpack_from("<I", d, o)[0]
     u64 = lambda o: struct.unpack_from("<Q", d, o)[0]
     n, scen, n_m, mask = u16(0x0A), u16(0x0E), u32(0x20), u64(0x38)
+    if need and n < need:
+        errors.append(f"{n} chunks, the game's CustomChunkMapping asks for {need}")
     if u32(0x10) != len(d):
         errors.append(f"file size field {u32(0x10)} is not the file size {len(d)}")
     if not 1 <= n <= 1000:
@@ -746,6 +750,8 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
     rows = []
     for r in info.get("results") or []:
         check, level, msg = str(r.get("Check", "")), str(r.get("Level", "")), str(r.get("Message", ""))
+        if check == "cnt.playgo-ue-chunks" and info.get("playgo") is not None:
+            continue
         rows.append({"check": check, "group": _group(check), "level": level if level in LEVELS else "info",
                      "text": msg, "fix": fix_for(check, level, msg)})
     param = info.get("param") or {}

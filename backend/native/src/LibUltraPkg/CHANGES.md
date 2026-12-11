@@ -172,6 +172,11 @@ Found by three independent reviews of the fork; each has a regression test in `.
   systems other than Windows; a source `.dds` and PNGs whose sides are not multiples of 4 are accepted.
 - Localized `pic2_NN.png` is not converted to DDS: the entry ids are not known.
 
+## Open differences from official packages
+
+- With the official PlayGo layout, file data keeps the source order instead of chunk order, so chunk 0
+  can lie in more than 2 ranges; the official checker warns about such a chunk as very fragmented.
+
 ## Removed
 
 Unreachable from the tool, and each with a review finding that had no small fix:

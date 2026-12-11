@@ -1222,6 +1222,14 @@ def test_unreal_paks_get_playgo_chunks(r: Runner):
         pg = next((x for x in v["rows"] if x["check"] == "playgo.chunks"), {})
         r.check("ue.old-flagged", v["state"] == "rebuild" and pg.get("fix") == _pr.FIX_PLAYGO,
                 "one chunk for a mapping that asks for three: rebuild", f"{v['state']} {pg}")
+        rc, out = r.run_tool(["validate", str(oldpkg), "--json"])
+        got = {c["Check"]: c for c in json.loads(out).get("results", [])} if out.strip().startswith("{") else {}
+        ue = got.get("cnt.playgo-ue-chunks", {})
+        r.check("ue.old-validate", rc != 0 and ue.get("Level") == "fail" and "asks for chunk 2" in ue.get("Message", "")
+                and "the package has 1 chunk" in ue.get("Message", ""),
+                "validate fails a package with fewer chunks than the mapping", str(ue) or out[-300:])
+        r.check("ue.old-one-row", sum(1 for x in v["rows"] if x["check"] in ("playgo.chunks", "cnt.playgo-ue-chunks")) == 1,
+                "Verify PKGs reports it once", str([x["check"] for x in v["rows"] if "playgo" in x["check"]]))
         rc, log = r.run_cli([str(oldpkg), str(fixed), "--to", "pkg", "--rebuild", "--copy-mode", "keep",
                              "--fpkg-regen-playgo", "--fpkg-inner", "kraken", "--fpkg-kraken-backend", "builtin"])
         new = next(fixed.rglob("*.pkg"), None)
@@ -1274,7 +1282,10 @@ def test_unreal_paks_beyond_255_chunks(r: Runner):
         extents = [struct.unpack_from("<H", dat, first + 32 * i + 4)[0] for i in range(n)]
         masks = {struct.unpack_from("<Q", dat, first + 32 * i + 0x10)[0] for i in range(n)}
         # official layout: the chunks the mapping names own ranges, the others are used chunks without any
-        rules = _pr.playgo_format_rules(dat, pgf("playgo-ficm.dat"), pgf("playgo-hash-table.dat"))
+        rules = _pr.playgo_format_rules(dat, pgf("playgo-ficm.dat"), pgf("playgo-hash-table.dat"), need=531)
+        short = _pr.playgo_format_rules(dat, pgf("playgo-ficm.dat"), pgf("playgo-hash-table.dat"), need=532)
+        r.check("ue.many.need", short["errors"][:1] == ["531 chunks, the game's CustomChunkMapping asks for 532"],
+                "fewer chunks than the mapping asks for break the rules", str(short))
         r.check("ue.many.chunks", n == 531 and all(extents[c] >= 1 for c in (0, 1, 310, 530)) and masks == {head_mask}
                 and sum(1 for e in extents if e) == 4 and not rules["errors"],
                 "531 chunks, the four with files own ranges, every language, the format's rules hold",

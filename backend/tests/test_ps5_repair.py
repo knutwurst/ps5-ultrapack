@@ -119,6 +119,13 @@ class ParamJson(unittest.TestCase):
         self.assertEqual((s["fail"], s["warn"], s["unfixable"], s["fixes"]),
                          (3, 1, 0, {r.FIX_PLAYGO, r.FIX_REBUILD}))
 
+    def test_chunk_count_row_once(self):
+        ue = {"Check": "cnt.playgo-ue-chunks", "Level": "fail", "Message": "asks for chunk 2, the package has 1 chunk(s)"}
+        alone = r.findings({"results": [ue]})
+        self.assertEqual([(x["check"], x["fix"]) for x in alone], [("cnt.playgo-ue-chunks", r.FIX_PLAYGO)])
+        both = r.findings({"results": [ue], "playgo": {"chunks": 1, "need": 3, "generated": True, "empty": []}})
+        self.assertEqual([x["check"] for x in both if "playgo" in x["check"]], ["playgo.chunks"])
+
     def test_a_foreign_wrap_is_rebuilt_changed_entries_are_not(self):
         game = {"ident": {"content_type": 32}}
         wrap = {"Check": "cnt.wrap", "Level": "fail", "Message": "does not verify with the fPKG key"}

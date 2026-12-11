@@ -859,6 +859,20 @@ internal static partial class Program
                     }
                     catch (Exception ex) { Fail("cnt.playgo-layout", ex.Message + " — the set does not describe this image (launch fails with CE-100022-5)"); }
                 }
+                if (File.Exists(Pg("playgo-chunk.dat")))
+                {
+                    try
+                    {
+                        var cd = File.ReadAllBytes(Pg("playgo-chunk.dat"));
+                        int have = cd.Length >= 0x0C ? BP.ReadUInt16LittleEndian(cd.AsSpan(0x0A)) : 0;
+                        var map = UeChunkMap.FromPackage(pkg, passcode);
+                        if (map.Rules.Count > 0 && have < map.Chunks)
+                            Fail("cnt.playgo-ue-chunks", $"the game's CustomChunkMapping asks for chunk {map.Chunks - 1}, the package has {have} chunk(s): the game never loads the files mapped to the others");
+                        else if (map.Rules.Count > 0)
+                            Ok("cnt.playgo-ue-chunks", $"{have} chunk(s), the game's CustomChunkMapping asks for {map.Chunks}");
+                    }
+                    catch (Exception ex) { Warn("cnt.playgo-ue-chunks", "the chunk mapping could not be read: " + ex.Message); }
+                }
             }
             // param.json coherence with header
             var pj = Path.Combine(tmpCnt, "param.json");
