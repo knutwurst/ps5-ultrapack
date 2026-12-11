@@ -21,7 +21,7 @@ PKG TOOL
   - With the official PlayGo layout the file data lies in chunk order, as in
     official packages: every chunk is one range and chunk 0 is the head plus
     the metadata tail. Before, chunk 0 could lie in several ranges, which
-    the official checker calls very fragmented. Games in one chunk build
+    the format counts as very fragmented. Games in one chunk build
     byte for byte as before. Console-tested on firmware 11.60.
   - Verify PKGs shows a fragmented PlayGo chunk (more than 2 ranges) as a
     warning for a set a packer made, and as information for the game's own
