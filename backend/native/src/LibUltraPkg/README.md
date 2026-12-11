@@ -8,8 +8,9 @@ packages; `ultrapkg-tool` (`../ultrapkg-tool/`) is built on it and links this pr
 - **Derived code:** parts come from LibOrbisPkg by maxton, <https://github.com/maxton/LibOrbisPkg>,
   and the Kraken decoder from ooz by Powzix, <https://github.com/powzix/ooz>. Details in
   `../../NOTICE.LibProsperoPkg`.
-- **License:** GPL-3.0-or-later, `../../LICENSE.LibProsperoPkg`. The changes made here are under the
-  same license. They are listed in `CHANGES.md`.
+- **License:** GPL-3.0-or-later, full text in `LICENSE` in this folder. The changes made here are under
+  the same license and are listed in `CHANGES.md`. Whoever copies LibUltraPkg, alone or as part of
+  another program, has to keep it under the GPL, ship or offer its source, and keep these notices.
 - **Headers:** every file starts with the SPDX tag and my copyright line. Below it, each file derived
   from upstream names LibProsperoPkg (SvenGDK) and drakmor's 1.2.0 fork, and where it applies
   LibOrbisPkg (maxton) or ooz (Powzix). The code itself carries no comments; the reasons for the

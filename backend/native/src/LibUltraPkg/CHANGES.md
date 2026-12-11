@@ -13,8 +13,8 @@ Mono.Cecil patcher (`patches/CecilPatch` in the tool's folder, removed with this
 they became source code here. The numbers are the patch numbers used in the changelog and in older
 commits.
 
-The informational version is `1.2.0+a3ee4c1a6c37c6689717416c4962fa544e063e2c.ultrapack`, so
-`ultrapkg-tool version` shows that this is the changed library.
+Since 3.0.0 LibUltraPkg carries the version of PS5 UltraPack it ships with. The informational version
+is `3.0.0+lpp-1.2.0-a3ee4c1a`: the release, then the LibProsperoPkg build it started from.
 
 ## Kept files
 
