@@ -23,7 +23,6 @@ static class PlayGoLayout
     static Func<string, int>? chunkOf;
     static int chunkCount;
     static bool chunkCountExplicit;
-    static int guardSourceRanges = -1;
     static (ProsperoPs5InnerImageResult inner, ulong innerOffset, ulong imageSize)? captured;
     public static Layout? Last { get; private set; }
 
@@ -38,18 +37,8 @@ static class PlayGoLayout
         LibUltraPkg.Util.SourceHooks.DataChunk = assign;
     }
 
-    public static void EnableGuard(int sourceRanges)
-    {
-        chunkOf = null;
-        guardSourceRanges = Math.Max(0, sourceRanges);
-        captured = null;
-        Last = null;
-        LibUltraPkg.Util.SourceHooks.PlayGo = Hook;
-    }
-
     public static void Disable()
     {
-        guardSourceRanges = -1;
         LibUltraPkg.Util.SourceHooks.PlayGo = null;
         LibUltraPkg.Util.SourceHooks.DataChunk = null;
         chunkOf = null;
@@ -61,7 +50,7 @@ static class PlayGoLayout
         var a = (object[])arg;
         if ((string)a[0] == "capture")
             captured = ((ProsperoPs5InnerImageResult)a[1], (ulong)a[2], (ulong)a[3]);
-        else if ((string)a[0] == "apply" && captured is { } c && (chunkOf != null || guardSourceRanges >= 0))
+        else if ((string)a[0] == "apply" && captured is { } c && chunkOf != null)
             Apply((ValueTuple<uint, string, byte[]>[])a[1], c.inner, c.innerOffset, c.imageSize);
         return null;
     }
@@ -72,28 +61,6 @@ static class PlayGoLayout
         int at = Array.FindIndex(entries, e => e.id == 4097u);
         if (at < 0) throw new InvalidOperationException("playgo-chunk.dat entry missing");
         var lib = entries[at].data;
-        if (chunkOf == null)
-        {
-            int n = BinaryPrimitives.ReadUInt16LittleEndian(lib.AsSpan(0x0A));
-            int ranges = (int)BinaryPrimitives.ReadUInt32LittleEndian(lib.AsSpan(0x20));
-            int limit = Math.Max(guardSourceRanges, n + 1);
-            if (ranges <= limit)
-            {
-                Console.Error.WriteLine($"  [playgo] the kept set lies in {ranges} range(s) (source {guardSourceRanges}); kept");
-                return;
-            }
-            var flat = Build(lib, inner, innerOffset, imageSize, _ => 0, n);
-            for (int i = 0; i < entries.Length; i++)
-            {
-                if (entries[i].id == 4097u) entries[i].data = flat.ChunkDat;
-                else if (entries[i].id == 8208u) entries[i].data = flat.HashTable;
-                else if (entries[i].id == 8209u) entries[i].data = flat.Ficm;
-            }
-            Last = flat;
-            Console.Error.WriteLine($"  [WARN] [playgo] the kept set would lie in {ranges} range(s), the source set in {guardSourceRanges}; "
-                                    + $"laid out anew with every file in chunk 0: {flat.Chunks} chunk(s), {flat.Runs} range(s)");
-            return;
-        }
         var layout = Build(lib, inner, innerOffset, imageSize, chunkOf!, chunkCount, chunkCountExplicit);
         for (int i = 0; i < entries.Length; i++)
         {

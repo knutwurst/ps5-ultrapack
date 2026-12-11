@@ -1819,6 +1819,19 @@ internal static partial class Program
                 sourceSetGenerated = !own;
                 sourceSetIsOwn = own && !regenPlayGo;
                 if (!own) Console.Error.WriteLine($"  [playgo] the source's PlayGo set is not the game's own ({ownWhy})");
+                if (sourceSetIsOwn && Src("playgo-hash-table.dat") is { } ht && Src("playgo-ficm.dat") is { } fm)
+                {
+                    var cd = File.ReadAllBytes(pgSrc);
+                    int chunks = BP.ReadUInt16LittleEndian(cd.AsSpan(0x0A)), srcRanges = (int)BP.ReadUInt32LittleEndian(cd.AsSpan(0x20));
+                    int predicted = OwnSetRanges(effectiveSource, ht, fm), limit = Math.Max(srcRanges, chunks + 1);
+                    if (predicted > limit)
+                    {
+                        Console.Error.WriteLine($"  [WARN] [playgo] the game's own set would lie in about {predicted} range(s) in our data order "
+                                                + $"(source {srcRanges}, limit {limit}); laid out anew as with --regen-playgo");
+                        sourceSetIsOwn = false;
+                        regenPlayGo = true;
+                    }
+                }
             }
             // the library keeps a source set's file assignments as bytes: ids above 255 would wrap
             var ficmSrc = Path.Combine(srcSceSys, "playgo-ficm.dat");
@@ -1831,17 +1844,8 @@ internal static partial class Program
             }
         }
         catch (IOException) { }
-        int sourceRanges = -1;
         if (sourceSetIsOwn)
-        {
             Console.Error.WriteLine($"  [playgo] the source brings the game's own PlayGo set ({detectedPlayGoChunks} chunk(s)); kept, the config's chunk mapping is not applied");
-            try
-            {
-                var pg = File.ReadAllBytes(Path.Combine(srcSceSys, "playgo-chunk.dat"));
-                if (pg.Length >= 0x24) sourceRanges = (int)BP.ReadUInt32LittleEndian(pg.AsSpan(0x20));
-            }
-            catch (IOException) { }
-        }
         // an explicit --playgo-chunks is a manual layout: no mapping lookup, the library's layout with that count
         UeChunkMap.Result? ueMap = null;
         if (!playGoChunksExplicit && !sourceSetIsOwn)
@@ -2369,9 +2373,8 @@ internal static partial class Program
             using (var inPkg = innerInPackage && PackageFileName(opts) is string pkgFile
                        ? new InnerInPackage(opts.OutputFolder!, pkgFile, opts.TemporaryDirectory ?? Path.GetTempPath()) : null)
             {
-                if (!officialLayout && sourceSetIsOwn) PlayGoLayout.EnableGuard(sourceRanges);
                 try { result = ProsperoPackageBuilder.Build(opts, logger: Log); }
-                finally { PlayGoLayout.Disable(); }
+                finally { if (officialLayout) PlayGoLayout.Disable(); }
                 if (officialLayout && PlayGoLayout.Last == null)
                     throw new InvalidOperationException("the official PlayGo layout was asked for, but the library never called the PlayGo hook");
                 if (inPkg != null && !inPkg.Adopted)
@@ -2625,6 +2628,36 @@ internal static partial class Program
         if (errors.Count > 0)
             Console.Error.WriteLine($"[error] {errors.Count} name(s) in the source break the format's limits; rename them first; nothing was built");
         return errors.Count == 0;
+    }
+
+    static int OwnSetRanges(string src, byte[] hash, byte[] ficm)
+    {
+        ulong seed = BP.ReadUInt64LittleEndian(hash.AsSpan(40)), key = BP.ReadUInt64LittleEndian(hash.AsSpan(48));
+        int n = (int)BP.ReadUInt32LittleEndian(hash.AsSpan(36));
+        var slot = new Dictionary<ulong, int>();
+        for (int i = 0; i < n && 56 + 8 * i + 8 <= hash.Length; i++) slot[BP.ReadUInt64LittleEndian(hash.AsSpan(56 + 8 * i))] = i;
+        int ChunkOf(string p) => slot.TryGetValue(ProsperoPs5FlatPathTable.HashPath(p, seed, key), out var i) && 17 + 2 * i < ficm.Length
+            ? ficm[16 + 2 * i] | (ficm[17 + 2 * i] << 8) : 0;
+        var files = InnerImagePaths(src)
+            .Where(p => LibUltraPkg.Util.SourceHooks.LengthOf(new FileInfo(Path.Combine(src, p.TrimStart('/')))) > 0)
+            .OrderBy(p => p.StartsWith("/sce_sys/", StringComparison.Ordinal) ? 0 : 1)
+            .ThenBy(p => p, Comparer<string>.Create((a, b) =>
+            {
+                var x = a.Split('/'); var y = b.Split('/');
+                for (int i = 0; i < Math.Min(x.Length, y.Length); i++)
+                {
+                    int c = string.CompareOrdinal(x[i], y[i]);
+                    if (c != 0) return c;
+                }
+                return x.Length.CompareTo(y.Length);
+            }));
+        int runs = 1, last = 0;
+        foreach (var p in files)
+        {
+            int c = ChunkOf(p);
+            if (c != last) { runs++; last = c; }
+        }
+        return last == 0 ? runs : runs + 1;
     }
 
     static List<string> InnerImagePaths(string stage)

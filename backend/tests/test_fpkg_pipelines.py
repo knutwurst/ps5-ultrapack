@@ -1686,10 +1686,14 @@ def test_kept_set_guard(r: Runner):
         fp.write_bytes(bytes(f))
         rc, log, out2 = _ue_build(r, x, "--deterministic"); made.append(out2)
         b = next(out2.glob("*.pkg"), None)
+        keep = out2.with_name("guard_b"); shutil.rmtree(keep, ignore_errors=True); out2.rename(keep); made.append(keep)
+        b = next(keep.glob("*.pkg"), None)
+        rc3, log3, out3 = _ue_build(r, x, "--deterministic", "--regen-playgo"); made.append(out3)
+        c = next(out3.glob("*.pkg"), None)
         rcv, _ = r.run_tool(["validate", str(b)]) if b else (1, "")
-        r.check("guard.laid-out-anew", b is not None and "the game's own PlayGo set" in log
-                and "[WARN] [playgo] the kept set would lie in" in log and rcv == 0,
-                "the scattered own set is laid out anew and the package validates", log[-400:])
+        r.check("guard.regen-path", b is not None and c is not None and "[WARN] [playgo] the game's own set would lie in about" in log
+                and "as with --regen-playgo" in log and rcv == 0 and b.read_bytes() == c.read_bytes(),
+                "the scattered own set takes the regen path, byte for byte as with --regen-playgo", log[-400:])
     finally:
         for d in made:
             shutil.rmtree(d, ignore_errors=True)
