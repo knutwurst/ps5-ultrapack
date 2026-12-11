@@ -33,10 +33,11 @@ static class NapsCheck
             }
         }
         idx[n] = count - 1;
+        long Start(long i) => i > 0 && i < count && d.CblockInfos[(int)i - 1].IsRunBase ? i - 1 : i;
         int maxEntries = 0, maxAt = 0, over = 0, outOfOrder = 0;
         for (int u = 0; u < n; u++)
         {
-            long e = idx[u + 1] - idx[u];
+            long e = Start(idx[u + 1]) - Start(idx[u]);
             if (e > maxEntries) { maxEntries = (int)e; maxAt = u; }
             if (e > MaxEntriesPerUblock)
             {
