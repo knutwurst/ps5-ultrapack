@@ -60,11 +60,12 @@ static class NapsCheck
         return new Result(n, count, maxEntries, maxAt, over, maxDelta, outOfOrder, unresolvable, runs, first);
     }
 
-    public static bool Bad(Result r) => r.OverLimit > 0 || r.OutOfOrder > 0 || r.Unresolvable > 0;
+    public static bool Bad(Result r) => r.OutOfOrder > 0 || r.Unresolvable > 0;
 
     public static string Text(Result r) =>
         $"{r.Ublocks:N0} ublock(s), {r.Entries:N0} block entries ({r.Runs:N0} runs), at most {r.MaxEntries} per ublock (ublock {r.MaxEntriesAt}), "
-        + $"largest u2c delta {r.MaxDelta}" + (Bad(r) ? $"; {r.OverLimit} ublock(s) over {MaxEntriesPerUblock}, {r.OutOfOrder} out of order, {r.Unresolvable} unresolvable: {r.FirstProblem}" : "");
+        + $"largest u2c delta {r.MaxDelta}" + (r.OverLimit > 0 ? $", {r.OverLimit} ublock(s) over the official {MaxEntriesPerUblock} (34 starts on a console)" : "")
+        + (Bad(r) ? $"; {r.OutOfOrder} out of order, {r.Unresolvable} unresolvable: {r.FirstProblem}" : "");
 
     public static int Cmd(string[] args)
     {

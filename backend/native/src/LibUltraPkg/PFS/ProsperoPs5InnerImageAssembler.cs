@@ -1964,51 +1964,18 @@ public sealed class ProsperoPs5InnerImageAssembler
 	{
 		HashSet<int> hashSet = new HashSet<int>();
 		AdaptiveDedupPlan adaptiveDedupPlan = CreateAdaptiveDedupPlan(files, logicalDataEnd, hashSet);
-		NapsU2cCapacity[] array;
-		while (true)
+		NapsU2cCapacity[] array = adaptiveDedupPlan.Capacity.Where((NapsU2cCapacity group) => group.MaximumDelta > 255).ToArray();
+		if (array.Length == 0)
 		{
-			_cancellationToken.ThrowIfCancellationRequested();
-			array = adaptiveDedupPlan.Capacity.Where((NapsU2cCapacity group) => group.MaximumDelta > 255).ToArray();
-			if (array.Length == 0)
-			{
-				return adaptiveDedupPlan;
-			}
-			HashSet<int> hashSet2 = new HashSet<int>();
-			NapsU2cCapacity[] array2 = array;
-			for (int num = 0; num < array2.Length; num++)
-			{
-				NapsU2cCapacity napsU2cCapacity = array2[num];
-				_cancellationToken.ThrowIfCancellationRequested();
-				long start;
-				long end;
-				checked
-				{
-					start = unchecked((long)napsU2cCapacity.GroupIndex) * 2097152L;
-					end = start + 2097152;
-				}
-				int count = Math.Max(1, checked(napsU2cCapacity.MaximumDelta - 255 + 1) / 2);
-				foreach (DedupCandidate item in (from candidate in adaptiveDedupPlan.EnabledCandidates
-					where candidate.LogicalOffset >= start - _compressionBlockSize && candidate.LogicalOffset < end
-					orderby candidate.CompressedSize, candidate.LogicalOffset
-					select candidate).Take(count))
-				{
-					hashSet2.Add(item.Id);
-				}
-			}
-			if (hashSet2.Count == 0)
-			{
-				DedupCandidate dedupCandidate = (from candidate in adaptiveDedupPlan.EnabledCandidates
-					orderby candidate.CompressedSize, candidate.LogicalOffset
-					select candidate).FirstOrDefault();
-				if ((object)dedupCandidate == null)
-				{
-					break;
-				}
-				hashSet2.Add(dedupCandidate.Id);
-			}
-			hashSet.UnionWith(hashSet2);
-			_log($"Inner layout deduplication: materializing {hashSet.Count:N0} shared blocks; {array.Length:N0} overflowing U2C groups in previous candidate.");
-			adaptiveDedupPlan = CreateAdaptiveDedupPlan(files, logicalDataEnd, hashSet);
+			return adaptiveDedupPlan;
+		}
+		hashSet.UnionWith(adaptiveDedupPlan.EnabledCandidates.Select((DedupCandidate candidate) => candidate.Id));
+		_log($"[WARN] Inner layout: shared blocks overflow {array.Length:N0} NAPS U2C group(s); all {hashSet.Count:N0} shared blocks are stored again, the package is built without deduplication.");
+		adaptiveDedupPlan = CreateAdaptiveDedupPlan(files, logicalDataEnd, hashSet);
+		array = adaptiveDedupPlan.Capacity.Where((NapsU2cCapacity group) => group.MaximumDelta > 255).ToArray();
+		if (array.Length == 0)
+		{
+			return adaptiveDedupPlan;
 		}
 		string text = string.Join(", ", array.Select((NapsU2cCapacity group) => $"group {group.GroupIndex}: {group.MaximumDelta}"));
 		throw new NotSupportedException("The NAPS U2C layout exceeds its single-byte delta capacity even with no remaining deduplication candidates (" + text + ").");
@@ -2796,10 +2763,6 @@ public sealed class ProsperoPs5InnerImageAssembler
 			PhysicalCopyExtent[] extents = PhysicalLayoutStream.Normalize(list2, originalEnd, adaptiveDedupPlan.EndOffset);
 			selected = new PhysicalLayoutPlan("adaptive deduplication", adaptiveDedupPlan.EndOffset, new Dictionary<long, long>(), extents, Enumerable.Count(list2, (PhysicalCopyExtent e) => e.Source != e.Destination), list2.Where((PhysicalCopyExtent e) => e.Source != e.Destination).Sum((PhysicalCopyExtent e) => e.Length), adaptiveDedupPlan);
 			deduplicator.SetFinalStatistics(adaptiveDedupPlan.ReusedBlockCount, adaptiveDedupPlan.ReusedBytes, Math.Max(0, reusedBlockCount - adaptiveDedupPlan.ReusedBlockCount));
-		}
-		if (selected.Dedup != null)
-		{
-			_log($"[WARN] Inner layout: the adaptive-deduplication plan was taken ({selected.MovedBytes:N0} bytes moved); a package laid out this way has never been tested on a console.");
 		}
 		_log($"Inner layout planning: 100% (selected {selected.Name}; {originalEnd:N0}->{selected.End:N0} bytes; {selected.Extents.Length:N0} copy ranges; {selected.MovedBytes:N0} moved bytes).");
 		if (selected.Dedup != null)

@@ -938,6 +938,9 @@ internal static partial class Program
             if (junk.Count == 0) Ok("inner.junk", "no OS junk files (._*, .DS_Store, Thumbs.db, ...)");
             else Fail("inner.junk", $"{junk.Count:N0} OS junk file(s) in the package, e.g. {string.Join(", ", junk.Take(3))}");
             ReportNames(NameRules.Check(files.Select(f => img.RelativePath(f)), img.AllDirs().Select(d => img.RelativePath(d))), Ok, Warn, Fail);
+            var naps = NapsCheck.Analyze(img.Layout);
+            if (naps.OutOfOrder > 0 || naps.Unresolvable > 0) Fail("inner.naps", NapsCheck.Text(naps));
+            else Ok("inner.naps", NapsCheck.Text(naps));
             var eboot = files.FirstOrDefault(f => SafeRelative(img.RelativePath(f)) == "eboot.bin");
             if (eboot == null && h.ContentType != 0x20)
                 Ok("inner.eboot", "an add-on needs no eboot.bin");        // 0x20 = application
@@ -1828,8 +1831,17 @@ internal static partial class Program
             }
         }
         catch (IOException) { }
+        int sourceRanges = -1;
         if (sourceSetIsOwn)
+        {
             Console.Error.WriteLine($"  [playgo] the source brings the game's own PlayGo set ({detectedPlayGoChunks} chunk(s)); kept, the config's chunk mapping is not applied");
+            try
+            {
+                var pg = File.ReadAllBytes(Path.Combine(srcSceSys, "playgo-chunk.dat"));
+                if (pg.Length >= 0x24) sourceRanges = (int)BP.ReadUInt32LittleEndian(pg.AsSpan(0x20));
+            }
+            catch (IOException) { }
+        }
         // an explicit --playgo-chunks is a manual layout: no mapping lookup, the library's layout with that count
         UeChunkMap.Result? ueMap = null;
         if (!playGoChunksExplicit && !sourceSetIsOwn)
@@ -2357,8 +2369,9 @@ internal static partial class Program
             using (var inPkg = innerInPackage && PackageFileName(opts) is string pkgFile
                        ? new InnerInPackage(opts.OutputFolder!, pkgFile, opts.TemporaryDirectory ?? Path.GetTempPath()) : null)
             {
+                if (!officialLayout && sourceSetIsOwn) PlayGoLayout.EnableGuard(sourceRanges);
                 try { result = ProsperoPackageBuilder.Build(opts, logger: Log); }
-                finally { if (officialLayout) PlayGoLayout.Disable(); }
+                finally { PlayGoLayout.Disable(); }
                 if (officialLayout && PlayGoLayout.Last == null)
                     throw new InvalidOperationException("the official PlayGo layout was asked for, but the library never called the PlayGo hook");
                 if (inPkg != null && !inPkg.Adopted)

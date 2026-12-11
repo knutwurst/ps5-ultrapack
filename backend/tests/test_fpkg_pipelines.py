@@ -1646,19 +1646,50 @@ def test_dedup_switch(r: Runner):
                        for n in names)
             results[tag] = (rc, pkg, log, rcv, '"bad":0' in bout.replace(" ", ""), same)
         rc, pkg, log, rcv, blocks_ok, same = results["default"]
-        r.check("dedup.default-warns", rc == 0 and pkg is not None and "[WARN] Inner layout: the adaptive-deduplication plan" in log
-                and "selected adaptive deduplication" in log and rcv == 0 and blocks_ok and same,
-                "the adaptive plan is taken, logged as a warning, and the package checks out", log[-400:])
+        r.check("dedup.overflow-drops-dedup", rc == 0 and pkg is not None and "[WARN] Inner layout: shared blocks overflow" in log
+                and rcv == 0 and blocks_ok and same and results["flag"][1] is not None
+                and pkg.read_bytes() == results["flag"][1].read_bytes(),
+                "on a U2C overflow the package is built without sharing, byte for byte as with --no-dedup", log[-400:])
         for tag in ("flag", "env"):
             rc, pkg, log, rcv, blocks_ok, same = results[tag]
             r.check(f"dedup.off-{tag}", rc == 0 and pkg is not None and "--no-dedup: identical blocks are stored again" in log
                     and "selected original" in log and "[WARN] Inner layout" not in log and "Inner block deduplication: reused" not in log
                     and rcv == 0 and blocks_ok and same,
                     "no shared blocks, the original plan, valid and byte for byte the same files", log[-400:])
-        if results["default"][1] and results["flag"][1]:
-            r.check("dedup.off-larger", results["flag"][1].stat().st_size > results["default"][1].stat().st_size,
-                    "the package without sharing is larger",
-                    f"{results['flag'][1].stat().st_size} vs {results['default'][1].stat().st_size}")
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_kept_set_guard(r: Runner):
+    # a game's own set whose files alternate between chunks would be split into many ranges by our data order:
+    # it is laid out anew with every file in chunk 0
+    sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
+    rule = lambda n: f'+CustomChunkMapping=(Pattern="game/content/paks/pakchunk{n}-ps5.pak",ChunkId={n},Type=Main)\n'
+    made = []
+    try:
+        game = _ue_game(r, "guard_game", sec + rule(1) + rule(2), {"pakchunk1-ps5.pak": 300, "pakchunk2-ps5.pak": 400})
+        made.append(game)
+        for i in range(40):
+            (game / "game" / f"extra{i:02d}.bin").write_bytes(os.urandom(70000))
+        rc, log, out = _ue_build(r, game, "--deterministic"); made.append(out)
+        a = next(out.glob("*.pkg"), None)
+        x = r.work / "guard_x"; made.append(x); shutil.rmtree(x, ignore_errors=True)
+        if a:
+            r.run_tool(["extract-inner", str(a), str(x)])
+        fp = x / "sce_sys" / "playgo-ficm.dat"
+        if not r.check("guard.source", a is not None and fp.is_file(), "built and unpacked", log[-300:]):
+            return
+        f = bytearray(fp.read_bytes())
+        for i in range((len(f) - 16) // 2):
+            struct.pack_into("<H", f, 16 + 2 * i, 1 + i % 2)
+        fp.write_bytes(bytes(f))
+        rc, log, out2 = _ue_build(r, x, "--deterministic"); made.append(out2)
+        b = next(out2.glob("*.pkg"), None)
+        rcv, _ = r.run_tool(["validate", str(b)]) if b else (1, "")
+        r.check("guard.laid-out-anew", b is not None and "the game's own PlayGo set" in log
+                and "[WARN] [playgo] the kept set would lie in" in log and rcv == 0,
+                "the scattered own set is laid out anew and the package validates", log[-400:])
     finally:
         for d in made:
             shutil.rmtree(d, ignore_errors=True)
@@ -3355,6 +3386,7 @@ def main():
         ("name limits",                     test_name_limits),
         ("PlayGo chunk order",              test_playgo_chunk_order),
         ("dedup switch",                    test_dedup_switch),
+        ("kept set guard",                  test_kept_set_guard),
         ("PlayGo coverage shapes",          test_playgo_coverage_shapes),
         ("damaged blocks refused",          test_damaged_blocks_refused),
         ("cut packages refused",            test_cut_package_refused),
