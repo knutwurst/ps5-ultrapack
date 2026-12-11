@@ -1606,8 +1606,8 @@ def test_playgo_coverage_shapes(r: Runner):
 
 
 def test_dedup_switch(r: Runner):
-    # shared blocks far apart overflow the one-byte U2C deltas; the default build then takes the adaptive plan
-    # and says so, --no-dedup (or PKGTOOL_NO_DEDUP=1) stores the blocks again and keeps the original plan
+    # many small shared blocks push a ublock past 32 block entries; the default build inserts 256 KiB pads,
+    # --no-dedup (or PKGTOOL_NO_DEDUP=1) stores the blocks again
     import random
     rnd = random.Random(7)
     src = r.work / "dedup_src"; shutil.rmtree(src, ignore_errors=True)
@@ -1646,10 +1646,17 @@ def test_dedup_switch(r: Runner):
                        for n in names)
             results[tag] = (rc, pkg, log, rcv, '"bad":0' in bout.replace(" ", ""), same)
         rc, pkg, log, rcv, blocks_ok, same = results["default"]
-        r.check("dedup.overflow-drops-dedup", rc == 0 and pkg is not None and "[WARN] Inner layout: shared blocks overflow" in log
-                and rcv == 0 and blocks_ok and same and results["flag"][1] is not None
-                and pkg.read_bytes() == results["flag"][1].read_bytes(),
-                "on a U2C overflow the package is built without sharing, byte for byte as with --no-dedup", log[-400:])
+        rcn, nout = r.run_tool(["naps-check", str(pkg)]) if pkg else (1, "")
+        naps = json.loads(nout) if nout.strip().startswith("{") else {}
+        r.check("dedup.pads", rc == 0 and pkg is not None and "256 KiB pad(s) keep a ublock at 32" in log
+                and "Inner block deduplication: reused" in log and "[WARN] Inner layout" not in log
+                and naps.get("MaxEntries", 99) <= 32 and naps.get("OutOfOrder") == 0 and rcv == 0 and blocks_ok and same,
+                "sharing stays on, pads keep every ublock at 32 entries or fewer, the package checks out",
+                f"{naps} {log[-300:]}")
+        if pkg is not None and results["flag"][1] is not None:
+            r.check("dedup.pads-smaller", pkg.stat().st_size < results["flag"][1].stat().st_size,
+                    "the padded package with sharing is smaller than the one without",
+                    f"{pkg.stat().st_size} vs {results['flag'][1].stat().st_size}")
         for tag in ("flag", "env"):
             rc, pkg, log, rcv, blocks_ok, same = results[tag]
             r.check(f"dedup.off-{tag}", rc == 0 and pkg is not None and "--no-dedup: identical blocks are stored again" in log

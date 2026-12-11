@@ -237,6 +237,10 @@ public sealed class ProsperoPs5InnerImageAssembler
 
 	private bool _chunkOrdered;
 
+	private bool _forceNoShare;
+
+	private const int NapsMaxEntriesPerUblock = 32;
+
 	private readonly Action<string> _log;
 
 	private readonly CancellationToken _cancellationToken;
@@ -962,6 +966,39 @@ public sealed class ProsperoPs5InnerImageAssembler
 			PhysicalLayoutPlan physicalLayoutPlan = null;
 			if (outputPath != null)
 			{
+				List<FileNode> padded = PlanU2cPads(list7, out int padCount, out int maxBefore, out int maxAfter);
+				if (padCount > 0)
+				{
+					list7 = padded;
+					num25 = 0L;
+					list8.Clear();
+					array = new long[list7.Count];
+					for (int slot = 0; slot < list7.Count; slot++)
+					{
+						array[slot] = num25;
+						if (list7[slot] == null)
+						{
+							list8.Add(new ProsperoPs5SparseAfidHole((uint)slot, num25, 262144L));
+							num25 += 262144;
+							continue;
+						}
+						list7[slot].Afid = (uint)slot;
+						list7[slot].LogicalOffset = num25;
+						num25 += list7[slot].Length;
+					}
+					uint emptyBase = checked((uint)list7.Count + 2);
+					for (int e = 0; e < list6.Count; e++)
+					{
+						list6[e].Afid = checked(emptyBase + (uint)e);
+						list6[e].LogicalOffset = num25;
+					}
+					_log($"NAPS: {padCount:N0} 256 KiB pad(s) keep a ublock at {NapsMaxEntriesPerUblock} block entries or fewer (at most {maxBefore} before, {maxAfter} after).");
+				}
+				_forceNoShare = maxAfter > NapsMaxEntriesPerUblock;
+				if (_forceNoShare)
+				{
+					_log($"[WARN] Inner layout: a ublock still holds {maxAfter} block entries after the pads; every shared block is stored again.");
+				}
 				physicalLayoutPlan = SelectPhysicalLayout(list4, num25, num35, innerBlockDeduplicator);
 				num26 = physicalLayoutPlan.End;
 				if (physicalLayoutPlan.Name.Contains("coalescing", StringComparison.Ordinal))
@@ -1965,12 +2002,14 @@ public sealed class ProsperoPs5InnerImageAssembler
 		HashSet<int> hashSet = new HashSet<int>();
 		AdaptiveDedupPlan adaptiveDedupPlan = CreateAdaptiveDedupPlan(files, logicalDataEnd, hashSet);
 		NapsU2cCapacity[] array = adaptiveDedupPlan.Capacity.Where((NapsU2cCapacity group) => group.MaximumDelta > 255).ToArray();
-		if (array.Length == 0)
+		if (array.Length == 0 && !_forceNoShare)
 		{
 			return adaptiveDedupPlan;
 		}
 		hashSet.UnionWith(adaptiveDedupPlan.EnabledCandidates.Select((DedupCandidate candidate) => candidate.Id));
-		_log($"[WARN] Inner layout: shared blocks overflow {array.Length:N0} NAPS U2C group(s); all {hashSet.Count:N0} shared blocks are stored again, the package is built without deduplication.");
+		_log(_forceNoShare
+			? $"[WARN] Inner layout: all {hashSet.Count:N0} shared blocks are stored again, the package is built without deduplication."
+			: $"[WARN] Inner layout: shared blocks overflow {array.Length:N0} NAPS U2C group(s); all {hashSet.Count:N0} shared blocks are stored again, the package is built without deduplication.");
 		adaptiveDedupPlan = CreateAdaptiveDedupPlan(files, logicalDataEnd, hashSet);
 		array = adaptiveDedupPlan.Capacity.Where((NapsU2cCapacity group) => group.MaximumDelta > 255).ToArray();
 		if (array.Length == 0)
@@ -1979,6 +2018,92 @@ public sealed class ProsperoPs5InnerImageAssembler
 		}
 		string text = string.Join(", ", array.Select((NapsU2cCapacity group) => $"group {group.GroupIndex}: {group.MaximumDelta}"));
 		throw new NotSupportedException("The NAPS U2C layout exceeds its single-byte delta capacity even with no remaining deduplication candidates (" + text + ").");
+	}
+
+	private List<FileNode> PlanU2cPads(List<FileNode> slots, out int padCount, out int maxBefore, out int maxAfter)
+	{
+		List<FileNode> files = slots.Where((FileNode f) => f != null && f.Length > 0).ToList();
+		NapsFilePlacement[] placements = files.Select((FileNode file) => new NapsFilePlacement
+		{
+			OnDiskOffset = file.OnDiskOffset,
+			LogicalOffset = file.LogicalOffset,
+			OnDiskSize = file.OnDiskSize,
+			UncompressedSize = file.Length,
+			StoreRaw = file.StoreRaw,
+			CompressedKde = 2,
+			CompressionBlocks = file.CompressionBlocks
+		}).ToArray();
+		List<NapsCblockPlanEntry> blocks = ProsperoNapsLayoutBuilder.DeriveDataRegionBlocks(placements, Array.Empty<long>(), BuildCapacityShuffleIndexes(placements))
+			.OrderBy((NapsCblockPlanEntry b) => b.LogicalOffset).ToList();
+		int[] costs = ProsperoNapsLayoutBuilder.EntryCosts(blocks);
+		var perFile = new Dictionary<FileNode, List<(long Logical, int Cost)>>();
+		int bi = 0;
+		foreach (FileNode file in files.OrderBy((FileNode f) => f.LogicalOffset))
+		{
+			var own = new List<(long, int)>();
+			while (bi < blocks.Count && blocks[bi].LogicalOffset < file.LogicalOffset)
+			{
+				bi++;
+			}
+			while (bi < blocks.Count && blocks[bi].LogicalOffset < file.LogicalOffset + file.Length)
+			{
+				own.Add((blocks[bi].LogicalOffset, costs[bi]));
+				bi++;
+			}
+			perFile[file] = own;
+		}
+		int Count(Func<FileNode, long> shiftOf, out int worst)
+		{
+			var count = new Dictionary<long, int>();
+			foreach (var (file, own) in perFile)
+			{
+				long shift = shiftOf(file);
+				foreach (var (logical, cost) in own)
+				{
+					long u = (logical + shift) >> 18;
+					count[u] = count.GetValueOrDefault(u) + cost;
+				}
+			}
+			worst = count.Count == 0 ? 0 : count.Values.Max();
+			return count.Values.Count((int c) => c > NapsMaxEntriesPerUblock);
+		}
+		Count((FileNode _) => 0L, out maxBefore);
+		padCount = 0;
+		maxAfter = maxBefore;
+		if (maxBefore <= NapsMaxEntriesPerUblock)
+		{
+			return slots;
+		}
+		var result = new List<FileNode>(slots.Count + 64);
+		var shiftOfFile = new Dictionary<FileNode, long>();
+		var used = new Dictionary<long, int>();
+		long shiftNow = 0L;
+		foreach (FileNode slot in slots)
+		{
+			if (slot == null || slot.Length == 0 || !perFile.TryGetValue(slot, out var own))
+			{
+				result.Add(slot);
+				continue;
+			}
+			long start = slot.LogicalOffset + shiftNow;
+			long u0 = start >> 18;
+			int here = own.Where(((long Logical, int Cost) r) => ((r.Logical + shiftNow) >> 18) == u0).Sum(((long Logical, int Cost) r) => r.Cost);
+			if (used.GetValueOrDefault(u0) + here > NapsMaxEntriesPerUblock && (start & 0x3FFFF) != 0)
+			{
+				result.Add(null);
+				shiftNow += 262144;
+				padCount++;
+			}
+			shiftOfFile[slot] = shiftNow;
+			foreach (var (logical, cost) in own)
+			{
+				long u = (logical + shiftNow) >> 18;
+				used[u] = used.GetValueOrDefault(u) + cost;
+			}
+			result.Add(slot);
+		}
+		Count((FileNode f) => shiftOfFile.GetValueOrDefault(f), out maxAfter);
+		return padCount > 0 ? result : slots;
 	}
 
 	private IReadOnlyList<NapsU2cCapacity> MeasureCurrentDataU2cCapacity(IReadOnlyList<FileNode> files, long logicalDataEnd, long physicalDataEnd)
@@ -2720,8 +2845,12 @@ public sealed class ProsperoPs5InnerImageAssembler
 			}
 		}
 		_log("Inner layout planning: 50% (validating NAPS/U2C capacity).");
-		bool flag = Fits(physicalLayoutPlan);
+		bool flag = !_forceNoShare && Fits(physicalLayoutPlan);
 		PhysicalLayoutPlan selected = (flag ? physicalLayoutPlan : null);
+		if (_forceNoShare)
+		{
+			list.Clear();
+		}
 		foreach (PhysicalLayoutPlan item2 in from p in list
 			orderby p.End, p.MovedBytes
 			select p)

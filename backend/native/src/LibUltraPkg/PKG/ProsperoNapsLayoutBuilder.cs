@@ -113,6 +113,19 @@ public static class ProsperoNapsLayoutBuilder
 		return list;
 	}
 
+	internal static int[] EntryCosts(IReadOnlyList<NapsCblockPlanEntry> blocks)
+	{
+		var std = WalkBlocks(blocks).StdLogical;
+		int[] costs = new int[std.Count];
+		int previous = -1;
+		for (int i = 0; i < std.Count; i++)
+		{
+			costs[i] = std[i].Index - previous;
+			previous = std[i].Index;
+		}
+		return costs;
+	}
+
 	public static List<NapsCblockPlanEntry> DeriveDataRegionBlocks(IReadOnlyList<NapsFilePlacement> files, IReadOnlyCollection<long> runStartOnDiskOffsets, IReadOnlyDictionary<ProsperoPfsShufflePattern, byte>? shuffleIndexes = null)
 	{
 		ArgumentNullException.ThrowIfNull(files, "files");

@@ -107,6 +107,14 @@ data in that order: the coalescing and relocation layouts, which move blocks and
 space, are skipped. Every chunk above 0 is one range and chunk 0 is the head plus the metadata tail. A
 build where every file is in chunk 0, and the library layout, are unchanged byte for byte.
 
+**15, at most 32 block entries per ublock.** Official packages hold at most 32 NAPS block entries per
+256 KiB of the uncompressed image and insert a 256 KiB pad before a file that would push a ublock past
+that. After the data is written, the assembler counts the real entries per ublock (shared blocks start a
+RUN) and, where a ublock would pass 32, inserts such a pad as a sparse AFID slot and moves the following
+files by 256 KiB; their compressed data stays where it is. A build that never passes 32 is unchanged byte
+for byte. If a ublock still passes 32, or shared blocks overflow the U2C table, every shared block is
+stored again; the partial adaptive layout of 1.2.0 is gone.
+
 ## Fixes after the reviews (2026-12-10)
 
 Found by three independent reviews of the fork; each has a regression test in `../LibUltraPkg.Tests` or
