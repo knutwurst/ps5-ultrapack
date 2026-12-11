@@ -108,6 +108,12 @@ public sealed class ProsperoPs5InnerImageAssembler
 	{
 		private readonly Dictionary<InnerBlockDedupKey, long> _physicalOffsets = new Dictionary<InnerBlockDedupKey, long>();
 
+		private readonly Dictionary<long, int> _offsetChunk = new Dictionary<long, int>();
+
+		private readonly HashSet<int> _owningChunks = new HashSet<int>();
+
+		internal int CurrentChunk { get; set; } = -1;
+
 		internal readonly BoundedBuildCache<CompressionCacheKey, CompressedInnerBlock> CompressionCache;
 
 		public int ReusedBlockCount { get; private set; }
@@ -127,6 +133,11 @@ public sealed class ProsperoPs5InnerImageAssembler
 			{
 				return false;
 			}
+			if (CurrentChunk >= 0 && !_owningChunks.Contains(CurrentChunk) && _offsetChunk.GetValueOrDefault(onDiskOffset, -1) != CurrentChunk)
+			{
+				onDiskOffset = -1L;
+				return false;
+			}
 			ReusedBlockCount++;
 			checked
 			{
@@ -138,6 +149,11 @@ public sealed class ProsperoPs5InnerImageAssembler
 		public void Remember(ProsperoInnerDataBlockChunk chunk, ProsperoInnerPlaintextIntegrityBlock integrity, long onDiskOffset)
 		{
 			_physicalOffsets.TryAdd(InnerBlockDedupKey.Create(chunk, integrity), onDiskOffset);
+			if (CurrentChunk >= 0)
+			{
+				_offsetChunk.TryAdd(onDiskOffset, CurrentChunk);
+				_owningChunks.Add(CurrentChunk);
+			}
 		}
 
 		public void SetFinalStatistics(int reusedBlocks, long reusedBytes, int layoutLimitedBlocks)
@@ -1385,6 +1401,7 @@ public sealed class ProsperoPs5InnerImageAssembler
 
 	private IReadOnlyList<ProsperoInnerDataBlockChunk> CompressToStream(FileNode file, Stream destination, InnerBlockDeduplicator deduplicator, bool deduplicate = true)
 	{
+		deduplicator.CurrentChunk = _chunkOrdered && SourceHooks.DataChunk is { } dataChunkOf ? dataChunkOf(file.FullPath.TrimStart('/')) : -1;
 		List<ProsperoInnerDataBlockChunk> blocks = new List<ProsperoInnerDataBlockChunk>();
 		List<ProsperoInnerPlaintextIntegrityBlock> integrityBlocks = new List<ProsperoInnerPlaintextIntegrityBlock>();
 		Stream source = file.Source.OpenRead();
@@ -1771,7 +1788,7 @@ public sealed class ProsperoPs5InnerImageAssembler
 					destination.Write(result.Data, 0, num3);
 					deduplicator.Remember(prosperoInnerDataBlockChunk, result.Integrity, onDiskOffset);
 				}
-				if (deduplicate && !SourceHooks.NoDedup)
+				if (deduplicate && !SourceHooks.NoDedup && deduplicator.CurrentChunk < 0)
 				{
 					CompressionCacheKey? cacheKey = result.CacheKey;
 					if (cacheKey.HasValue)

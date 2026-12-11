@@ -1488,7 +1488,8 @@ def test_playgo_chunk_order(r: Runner):
     # official layout: file data stable-sorted by chunk, so chunk 0 is head + tail and every other chunk one range
     sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
     rules = "".join(f'+CustomChunkMapping=(Pattern="game/content/paks/pakchunk{n}-ps5.pak",ChunkId={n},Type=Main)\n'
-                    for n in (1, 2, 3)) + '+CustomChunkMapping=(Pattern="game/movies/*",ChunkId=2,Type=Main)\n'
+                    for n in (1, 2, 3)) + ('+CustomChunkMapping=(Pattern="game/movies/*",ChunkId=2,Type=Main)\n'
+                                           '+CustomChunkMapping=(Pattern="game/lang/*",ChunkId=4,Type=Main)\n')
     sys.path.insert(0, str(BACKEND))
     import ps5_repair as _pr
     made = []
@@ -1519,13 +1520,14 @@ def test_playgo_chunk_order(r: Runner):
         (src / "sce_module").mkdir(exist_ok=True)
         shutil.copy2(src / "eboot.bin", src / "sce_module" / "libextra.prx")
         (src / "zz").mkdir(); (src / "zz" / "late.bin").write_bytes(os.urandom(50000))
+        (src / "game" / "lang").mkdir(); shutil.copy2(src / "zz" / "late.bin", src / "game" / "lang" / "same_as_late.bin")
         rc, log, a = build(src, "a")
         if not r.check("order.build", rc == 0 and a is not None, "built", log[-300:]):
             return
         counts, rules_ok = ranges_per_chunk(a, "a")
-        r.check("order.ranges", counts == [2, 1, 1, 1] and not rules_ok["errors"] and not rules_ok["warnings"]
+        r.check("order.ranges", counts == [2, 1, 1, 1, 1] and not rules_ok["errors"] and not rules_ok["warnings"]
                 and "stays in PlayGo chunk order" in log,
-                "chunk 0 = head + tail, chunks 1..3 one range each, no rule warnings", f"{counts} {rules_ok} {log[-300:]}")
+                "chunk 0 = head + tail, chunks 1..4 one range each (chunk 4 holds only a copy of a chunk-0 file), no rule errors", f"{counts} {rules_ok} {log[-300:]}")
         rc, log2, b = build(src, "b")
         r.check("order.deterministic", b is not None and a.read_bytes() == b.read_bytes(), "two builds byte for byte the same")
         x = r.work / "order_full_x"; made.append(x); shutil.rmtree(x, ignore_errors=True)
@@ -1536,14 +1538,14 @@ def test_playgo_chunk_order(r: Runner):
                 "every file comes back byte for byte (the executables get signed)", f"{len(files)} files, differ: {bad}")
         rc, log3, c = build(a, "c")
         counts_c, _ = ranges_per_chunk(c, "c") if c else ([], {})
-        r.check("order.pkg-source", c is not None and counts_c == [2, 1, 1, 1] and c.read_bytes() == a.read_bytes(),
+        r.check("order.pkg-source", c is not None and counts_c == [2, 1, 1, 1, 1] and c.read_bytes() == a.read_bytes(),
                 "a rebuild from the package keeps the order, byte for byte", log3[-300:])
         ff = r.work / "order_img"; made.append(ff); shutil.rmtree(ff, ignore_errors=True); ff.mkdir()
         rc_img, _ = r.run_cli([str(src), str(ff), "--pack", "--overwrite"])
         img = next(ff.glob("*.ffpfsc"), None)
         rc, log4, d = build(img, "d") if img else (1, "no .ffpfsc", None)
         counts_d, _ = ranges_per_chunk(d, "d") if d else ([], {})
-        r.check("order.image-source", d is not None and counts_d == [2, 1, 1, 1],
+        r.check("order.image-source", d is not None and counts_d == [2, 1, 1, 1, 1],
                 "a build from an .ffpfsc image keeps the order", log4[-300:])
         rc, log5, e = build(src, "e", "--playgo-layout", "library", "--playgo-chunks", "4")
         r.check("order.library-untouched", e is not None and "stays in PlayGo chunk order" not in log5,
