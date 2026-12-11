@@ -22,7 +22,7 @@ PKG TOOL
     official packages: every chunk is one range and chunk 0 is the head plus
     the metadata tail. Before, chunk 0 could lie in several ranges, which
     the official checker calls very fragmented. Games in one chunk build
-    byte for byte as before.
+    byte for byte as before. Console-tested on firmware 11.60.
   - File and folder names follow the format's limits. A name over 255
     bytes (UTF-8) or two names in one folder that differ only in upper
     and lower case stop the build before any work, with the path named,
