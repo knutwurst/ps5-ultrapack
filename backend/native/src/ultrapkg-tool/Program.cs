@@ -56,6 +56,7 @@ internal static partial class Program
                 "path-hash" => CmdPathHash(args),
                 "playgo-own" => CmdPlayGoOwn(args),
                 "ue-chunks" => CmdUeChunks(args),
+                "name-rules" => CmdNameRules(args),
                 "ps4-list" => CmdPs4List(args),
                 "ps4-extract" => CmdPs4Extract(args),
                 "ps4-keystone" => CmdPs4Keystone(args),
@@ -83,6 +84,7 @@ internal static partial class Program
         Console.WriteLine("  list-inner    <pkg> [--passcode P]");
         Console.WriteLine("  path-hash     <path>...   (the hash playgo-hash-table.dat holds for a path)");
         Console.WriteLine("  ue-chunks     <pkg|dir>   (PlayGo chunks an Unreal game's CustomChunkMapping asks for, as JSON)");
+        Console.WriteLine("  name-rules    <list>      (file and folder names of a UTF-8 list against the format's rules, as JSON; a folder ends in /)");
         Console.WriteLine("  verify-blocks <pkg> [--passcode P]   (every image block against its checksum; reads the whole package)");
         Console.WriteLine("  constant-spans <pkg> [--passcode P]  (Kraken spans stored as one repeated byte, counted by value)");
         Console.WriteLine("  encoder-check <pkg> [--samples N]     (were the Kraken blocks made by the built-in encoder? re-encodes a sample)");
@@ -927,6 +929,7 @@ internal static partial class Program
                             .Where(r => FsJunk.PathHasJunk(r)).ToList();
             if (junk.Count == 0) Ok("inner.junk", "no OS junk files (._*, .DS_Store, Thumbs.db, ...)");
             else Fail("inner.junk", $"{junk.Count:N0} OS junk file(s) in the package, e.g. {string.Join(", ", junk.Take(3))}");
+            ReportNames(NameRules.Check(files.Select(f => img.RelativePath(f)), img.AllDirs().Select(d => img.RelativePath(d))), Ok, Warn, Fail);
             var eboot = files.FirstOrDefault(f => SafeRelative(img.RelativePath(f)) == "eboot.bin");
             if (eboot == null && h.ContentType != 0x20)
                 Ok("inner.eboot", "an add-on needs no eboot.bin");        // 0x20 = application
@@ -1743,6 +1746,7 @@ internal static partial class Program
         }
         if (string.IsNullOrWhiteSpace(opts.ContentId)) return Bad("--content-id required");
         if (string.IsNullOrWhiteSpace(opts.TitleId)) return Bad("--title-id required");
+        if (!SourceNamesFit(opts.SourceFolder!)) return 5;
         Directory.CreateDirectory(opts.OutputFolder);
 
         // always build from a stage: the library writes a param.json into its build folder
@@ -2556,6 +2560,44 @@ internal static partial class Program
     }
 
     // the library's inner image: no .gp4/.gp5, decrypted/, ext_info.dat; right.sprx added
+    static int CmdNameRules(string[] args)
+    {
+        if (args.Length < 2 || !File.Exists(args[1])) return Bad("name-rules <list file>");
+        var lines = File.ReadAllLines(args[1], new System.Text.UTF8Encoding(false, true)).Where(l => l.Length > 0).ToList();
+        var found = NameRules.Check(lines.Where(l => !l.EndsWith('/')), lines.Where(l => l.EndsWith('/')));
+        Console.WriteLine(JsonSerializer.Serialize(found.Select(f => new Dictionary<string, string>
+            { ["rule"] = f.Rule, ["level"] = f.Error ? "fail" : "warn", ["path"] = f.Path, ["text"] = f.Text }).ToList()));
+        return found.Any(f => f.Error) ? 1 : 0;
+    }
+
+    static void ReportNames(List<NameRules.Finding> found, Action<string, string> ok, Action<string, string> warn, Action<string, string> fail)
+    {
+        if (found.Count == 0) { ok("inner.names", "every file and folder name follows the format's rules"); return; }
+        foreach (var g in found.GroupBy(f => f.Rule))
+        {
+            var msg = $"{g.Count():N0} {NameRules.Summary[g.Key]}, e.g. {g.First().Text}";
+            if (g.First().Error) fail("inner." + g.Key, msg); else warn("inner." + g.Key, msg);
+        }
+    }
+
+    static bool SourceNamesFit(string src)
+    {
+        if (!Directory.Exists(src)) return true;
+        var dirs = Directory.EnumerateDirectories(src, "*", SearchOption.AllDirectories)
+                            .Select(d => Path.GetRelativePath(src, d).Replace('\\', '/'))
+                            .Where(r => !FsJunk.PathHasJunk(r) && !r.Equals("decrypted", StringComparison.OrdinalIgnoreCase)
+                                        && !r.StartsWith("decrypted/", StringComparison.OrdinalIgnoreCase));
+        var found = NameRules.Check(InnerImagePaths(src), dirs);
+        foreach (var g in found.Where(f => !f.Error).GroupBy(f => f.Rule))
+            Console.Error.WriteLine($"[warn] {g.Count():N0} {NameRules.Summary[g.Key]}; kept as given, e.g. {g.First().Text}");
+        var errors = found.Where(f => f.Error).ToList();
+        foreach (var e in errors.Take(20)) Console.Error.WriteLine("[error] " + e.Text);
+        if (errors.Count > 20) Console.Error.WriteLine($"[error] ... and {errors.Count - 20} more");
+        if (errors.Count > 0)
+            Console.Error.WriteLine($"[error] {errors.Count} name(s) in the source break the format's limits; rename them first; nothing was built");
+        return errors.Count == 0;
+    }
+
     static List<string> InnerImagePaths(string stage)
     {
         var list = new List<string>();

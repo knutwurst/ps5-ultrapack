@@ -171,6 +171,9 @@ Found by three independent reviews of the fork; each has a regression test in `.
   archive carries playgo-scenario.json and naps_meta_304 too; DDS pixels come from our own encoder on
   systems other than Windows; a source `.dds` and PNGs whose sides are not multiples of 4 are accepted.
 - Localized `pic2_NN.png` is not converted to DDS: the entry ids are not known.
+- File and folder names outside the official character set (printable ASCII without " * / : ; < > ? \ |)
+  are kept as their UTF-8 bytes and only warned about; names over 255 bytes and names that differ only in
+  case are refused.
 
 ## Open differences from official packages
 

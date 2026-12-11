@@ -49,6 +49,7 @@ internal sealed class SourceImage : IDisposable
             // GetView hands out stored bytes: such files would land in the package still compressed
             Compressed = files.LongCount(f => f.flags.HasFlag(InodeFlags.compressed));
             _rootInImage = GameRoot(files.Select(f => Rel(f.FullName)).ToList());
+            NameRules.Refuse(files.Select(f => Rel(f.FullName)), Array.Empty<string>());
             Directory.CreateDirectory(Root);
             foreach (var f in files.OrderBy(f => f.FullName, StringComparer.Ordinal))
             {

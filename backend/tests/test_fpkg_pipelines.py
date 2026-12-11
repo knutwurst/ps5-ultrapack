@@ -1587,6 +1587,14 @@ def test_non_ascii_names(r: Runner):
         listed = {e["path"] for e in json.loads(lst).get("entries", [])} if rc == 0 else set()
         want = {os.fsdecode(os.fsencode(str((src / rel).relative_to(src)))).replace(os.sep, "/") for rel in names}
         r.check("names.utf8.listed", want <= listed, "every name listed as written", f"missing {sorted(want - listed)}")
+        r.check("names.utf8.warned", "[warn]" in log and "outside printable ASCII" in log and "kept as given" in log,
+                "the build warns about names outside the official set and keeps them", log[-400:])
+        rc, out = r.run_tool(["validate", str(pkg), "--json"])
+        rows = {c["Check"]: c["Level"] for c in json.loads(out).get("results", [])} if out.strip().startswith("{") else {}
+        r.check("names.utf8.validate", rows.get("inner.name-chars") == "warn"
+                and rows.get("inner.name-form") == ("warn" if os.name != "nt" else None)
+                and not any(k.startswith("inner.name") and v == "fail" for k, v in rows.items()),
+                "validate warns about the names, no error", str({k: v for k, v in rows.items() if k.startswith("inner.")}))
         rc, _ = r.run_tool(["extract-inner", str(pkg), str(x)])
         same = rc == 0 and all((x / rel).is_file() and (x / rel).read_bytes() == data for rel, data in names.items())
         r.check("names.utf8.extract", same, "every file back under its own name with its own bytes", f"rc={rc}")
@@ -1600,6 +1608,54 @@ def test_non_ascii_names(r: Runner):
         members.unlink(missing_ok=True)
     finally:
         for d in (src, out, x):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_name_limits(r: Runner):
+    # the format's name rules: over 255 bytes and names that differ only in A-Z case are errors, the rest warnings
+    cjk = "\u3042"
+    deep = lambda tag, n: "/".join(f"{tag}{i}" for i in range(n))
+    p999 = "/".join(["x" * 99] * 10)[:999]
+    lines = [f"ok/{cjk * 85}", f"ok/{cjk * 85}b", "Data/Foo.bin", "Data/foo.bin", "Data/bar.bin", "w/a:b", "w/end.",
+             "w/end ", "w/...", "w/\u00e4", p999, p999 + "z", deep("d", 32) + "/", deep("e", 33) + "/", deep("f", 32) + "/file"]
+    lst = r.work / "name_rules.txt"
+    lst.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rc, out = r.run_tool(["name-rules", str(lst)])
+    got = sorted((f["level"], f["rule"], f["path"]) for f in json.loads(out)) if out.strip().startswith("[") else []
+    want = sorted([("warn", "name-chars", f"ok/{cjk * 85}"), ("fail", "name-length", f"ok/{cjk * 85}b"),
+                   ("warn", "name-chars", f"ok/{cjk * 85}b"), ("fail", "name-case", "Data/Foo.bin"),
+                   ("warn", "name-chars", "w/a:b"), ("warn", "name-form", "w/end."), ("warn", "name-form", "w/end "),
+                   ("warn", "name-form", "w/..."), ("warn", "name-chars", "w/\u00e4"), ("warn", "path-length", p999 + "z"),
+                   ("warn", "path-depth", deep("e", 33))])
+    r.check("names.rules", rc == 1 and got == want, "255 bytes and 999 path bytes pass, 256 and 1000 do not",
+            f"rc={rc} extra={sorted(set(got) - set(want))} missing={sorted(set(want) - set(got))}")
+    lst.unlink(missing_ok=True)
+    src = r.work / "names_bad"; out_dir = r.work / "names_bad_out"
+    for d in (src, out_dir):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out_dir.mkdir()
+    made = []
+    for rel in (f"data/{cjk * 86}.bin", "data/Twin.bin", "data/twin.bin"):
+        try:
+            (src / rel).parent.mkdir(parents=True, exist_ok=True)
+            (src / rel).write_bytes(rel.encode())
+            made.append(rel)
+        except OSError:
+            pass
+    on_disk = {p.name for p in (src / "data").iterdir()} if (src / "data").is_dir() else set()
+    long_ok = f"{cjk * 86}.bin" in on_disk
+    twins_ok = {"Twin.bin", "twin.bin"} <= on_disk
+    try:
+        if not (long_ok or twins_ok):
+            print("  (this file system holds neither a 262-byte name nor case-only twins; the build refusal is not run here)")
+            return
+        rc, log = r.run_tool(["build", str(src), str(out_dir), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099", "--kraken-backend", "builtin"])
+        r.check("names.build-refused", rc == 5 and not any(out_dir.glob("*.pkg")) and "nothing was built" in log
+                and (("262 bytes" in log) if long_ok else True) and (("differ only in upper and lower case" in log) if twins_ok else True),
+                "the build stops before any work and names the path", log[-400:])
+    finally:
+        for d in (src, out_dir):
             shutil.rmtree(d, ignore_errors=True)
 
 
@@ -3116,6 +3172,7 @@ def main():
         ("rebuild matches first build",     test_rebuild_matches_first_build),
         ("extract-outer default",            test_extract_outer_default),
         ("non-ASCII names round trip",      test_non_ascii_names),
+        ("name limits",                     test_name_limits),
         ("damaged blocks refused",          test_damaged_blocks_refused),
         ("cut packages refused",            test_cut_package_refused),
         ("empty folders extracted",         test_empty_folders_extracted),

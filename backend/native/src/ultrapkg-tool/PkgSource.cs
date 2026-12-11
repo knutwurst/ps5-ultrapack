@@ -61,6 +61,7 @@ internal sealed class PkgSource : IDisposable
             // a package without one Kraken block was built uncompressed: its raw blocks are no verdict
             _reuseStored = _spans.Any(s => s.CompressedLength != s.UncompressedLength);
             _reuse = reuse;
+            NameRules.Refuse(_img.Pfs.GetAllFiles().Select(f => _img.RelativePath(f)), _img.AllDirs().Select(d => _img.RelativePath(d)));
             Directory.CreateDirectory(Root);
             foreach (var d in _img.AllDirs())
             {
