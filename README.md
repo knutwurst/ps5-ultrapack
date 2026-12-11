@@ -1,7 +1,7 @@
 # PS5 UltraPack
 
 <p align="center">
-  <img src="images/overview.png" alt="Sources on the left, the steps of a job in the middle, the output formats on the right, the tools below" width="900">
+  <img src="images/overview.png" alt="New in 3.0: own code for every package format. Below: sources on the left, the steps of a job in the middle, the output formats on the right, the tools below" width="900">
 </p>
 
 A desktop app for macOS, Windows and Linux that packs, converts, patches, backports and signs PS5 games, shrinks them with LZ4 or zstd asset packs, builds installable `.pkg` files, and checks and fixes PS4 and PS5 packages. You add a game folder, an archive, a disk image, a `.ffpfs`/`.ffpfsc` or a `.pkg`, pick what should happen to it and what should come out, and the queue works through it.
@@ -21,6 +21,23 @@ The app used to be called PS5 FFPFSC ULTRA.
   If you like what I do, you can buy me a coffee*: <a href="https://ko-fi.com/knutwurst"><img src="https://img.shields.io/badge/Ko--fi-knutwurst-00BFA5?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support me on Ko-fi" align="absmiddle"></a><br>
   <sub>*It doesn't have to be a big donation. A few cents show me who uses the tool and cares about where it goes next. That keeps me motivated, and I know I'm not coding for the bin ;)</sub>
 </p>
+
+---
+
+## New in 3.0: own code for every format
+
+**Since 3.0.0, UltraPack builds and reads every package format with its own code.** No part comes in as a foreign binary any more; all of it is built from source in this repo.
+
+<p align="center">
+  <img src="images/libultrapkg.png" alt="LibUltraPkg compared with LibProsperoPkg 1.2.0, row by row" width="900">
+</p>
+
+- **fPKG: LibUltraPkg, UltraPack's own package library.** It started from LibProsperoPkg 1.2.0 and has been reworked throughout. **Packages follow the format of official PS5 packages:** file system layout, PlayGo with up to 1000 chunks and the chunk layout official packages use, digests, license, build time, metadata placement, executable flags.
+- **24 bugs and quirks of the base library are gone.** 16 bugs fixed, among them Kraken offsets, file names with non-ASCII characters, files of 0xFF bytes that read back as zeros, PlayGo chunks lost on consoles in other languages and the 255-chunk limit. In 8 more places packages now match official ones. Each fix has a test that fails on the old code.
+- **zstd and LZ4 packs and the AMPR index:** own writers and readers, byte for byte the same output as the reference tools. **PlayGo tables:** own writer, with the file data sorted by chunk as in official packages.
+- **Tested on the console** and compared byte for byte with the old library on real games.
+
+The few deliberate differences from official packages keep backported games and fake packages working; [`CHANGES.md`](backend/native/src/LibUltraPkg/CHANGES.md) lists every one of them with its reason, next to every change made to LibProsperoPkg. Thanks to SvenGDK and drakmor, whose LibProsperoPkg made this possible.
 
 ---
 
@@ -126,7 +143,7 @@ python3 backend/cli.py <game folder> <out>/Game.exfat --to exfat --lz4 [--lz4-pr
 
 ## Building `.pkg` files
 
-The app builds PS5 debug fake packages natively, without Wine or Sony's DLL. It builds on SvenGDK's LibProsperoPkg, in the form of drakmor's 1.2.0 fork, inside a .NET tool that ships with the app. The library is built from source in this repo as LibUltraPkg: a fork of LibProsperoPkg with substantial changes (`backend/native/src/LibUltraPkg/`). Where the library deviates from how official packages are built, the tool does it itself: it writes the PlayGo tables with up to 1000 chunks, every file in its own chunk and 16-bit chunk ids, and it checks every package against the rules of the format.
+The app builds PS5 debug fake packages natively, without Wine or Sony's DLL. It builds on SvenGDK's LibProsperoPkg, in the form of drakmor's 1.2.0 fork, inside a .NET tool that ships with the app. The library is built from source in this repo as LibUltraPkg: a fork of LibProsperoPkg with substantial changes (`backend/native/src/LibUltraPkg/`). Where the library deviates from how official packages are built, the tool does it itself: it writes the PlayGo tables with up to 1000 chunks, every file in its own chunk and 16-bit chunk ids, lays the file data out in chunk order, checks file and folder names against the limits of the format, and checks every package against the rules of the format.
 
 I've tested this on a retail PS5 on firmware 11.60 with kstuff-lite: both homebrew and a retail game built this way install and launch, and the game keeps its saves. Which firmware a package runs on depends on the jailbreak, not on the builder.
 
@@ -278,7 +295,7 @@ This writes `dist/PS5 UltraPack/` plus `dist/PS5-UltraPack-<version>-linux-x64.t
 This isn't a fork, but it builds on a lot of other people's work. Thanks to:
 
 - [Bizkut](https://github.com/bizkut/ps5-ffpfs-cli) for ps5-ffpfs-cli. `backend/cli.py` started out as its backend wrapper.
-- [PSBrew](https://github.com/PSBrew/MkPFS) for MkPFS, which does the PFS images and compression (bundled, 1.0.0).
+- [PSBrew](https://github.com/PSBrew/MkPFS) for MkPFS, which does the PFS images and compression (bundled, 1.1.0).
 - [SvenGDK](https://github.com/SvenGDK/LibProsperoPKG) for LibProsperoPkg, used for building and reading `.pkg` files, and [drakmor](https://github.com/drakmor/LibProsperoPkg) for the fork (1.2.0) that LibUltraPkg, UltraPack's own fork in `backend/native/src/LibUltraPkg/`, is based on. My tool around it and its PlayGo writer are in `backend/native/src/ultrapkg-tool/`.
 - [maxton](https://github.com/maxton/LibOrbisPkg) for LibOrbisPkg, which reads and edits PS4 packages here and on which parts of LibProsperoPkg are built.
 - The ps5-payload-dev / flatz lineage for `make_fself` (BSD-3).
@@ -296,9 +313,9 @@ Python libraries: customtkinter, py7zr, rarfile, tkinterdnd2, Pillow, psutil, cr
 
 The details, including trademark notes, are in [`NOTICES.md`](NOTICES.md). Short version:
 
-- My own code (the GUI, the Python wrappers, the C# wrapper around LibProsperoPkg, tests and build scripts) is **GPL-3.0-or-later**, see [`LICENSE`](LICENSE). Additional terms under section 7 of the GPL apply, see [`NOTICE`](NOTICE): forks are welcome, but they have to keep my copyright notices and the attribution on the About page, and say that they are a modified version of PS5 UltraPack. Versions up to and including 2.4.1 were MIT and stay MIT.
+- My own code (the GUI, the Python wrappers, the .NET package tool around LibUltraPkg, tests and build scripts) is **GPL-3.0-or-later**, see [`LICENSE`](LICENSE). Additional terms under section 7 of the GPL apply, see [`NOTICE`](NOTICE): forks are welcome, but they have to keep my copyright notices and the attribution on the About page, and say that they are a modified version of PS5 UltraPack. Versions up to and including 2.4.1 were MIT and stay MIT.
 - trongio's Linux build, RAM for temp and backport fix (#9, #10) came in under **MIT**, see `NOTICE`.
-- MkPFS 1.0.0 is **GPL-3.0-or-later** ([`backend/mkpfs/LICENSE`](backend/mkpfs/LICENSE)).
+- MkPFS 1.1.0 is **GPL-3.0-or-later** ([`backend/mkpfs/LICENSE`](backend/mkpfs/LICENSE)).
 - LibProsperoPkg is **GPL-3.0-or-later** ([`backend/native/LICENSE.LibProsperoPkg`](backend/native/LICENSE.LibProsperoPkg)), and so is LibUltraPkg, my fork of it in `backend/native/src/LibUltraPkg/`.
 - The UnRAR sources are under the **UnRAR license**: free for extraction, but they may not be used to build a RAR-compatible compressor ([`backend/unrar/license.txt`](backend/unrar/license.txt)).
 - ampr-emu-ng's runtime `libSceAmpr.sprx` for LZ4 and zstd packs is **GPL-3.0-or-later** (quer3q). It is fetched by `FETCH_AMPR_EMU.sh` with a pinned SHA-256, and its source archive is attached to every release.

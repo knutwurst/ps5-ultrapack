@@ -133,7 +133,7 @@ except Exception:
     _HAS_DND = False
 
 APP_NAME = "PS5 UltraPack"
-APP_VERSION = "2.8.1"
+APP_VERSION = "3.0.0"
 # archive unpack fills the first slice of overall progress so it never goes back
 ARCHIVE_EXTRACT_OVERALL_PCT = 25
 # copy jobs unpack on the output drive, so a rename follows (or a copy across drives)
@@ -2826,7 +2826,8 @@ class SettingsView:
             text=tr("Built from {repo} at {commit}", **info) if info else tr("Local build"))
         self._about_build.pack(anchor="w", padx=14, pady=(2, 0))
         ctk.CTkLabel(about, text="By Knutwurst. The backend grew out of Bizkut's ps5-ffpfs-cli; images are built "
-                                 "with PSBrew's MkPFS and packages with LibProsperoPkg. See NOTICES.md.",
+                                 "with PSBrew's MkPFS and packages with LibUltraPkg, based on SvenGDK's "
+                                 "LibProsperoPkg. See NOTICES.md.",
                      text_color=MUTED, font=ctk.CTkFont(size=12), wraplength=520, justify="left").pack(
             anchor="w", padx=14, pady=(8, 12))
         ctk.CTkLabel(about, text="If you like what I do, you can buy me a coffee.", text_color=WHITE,
