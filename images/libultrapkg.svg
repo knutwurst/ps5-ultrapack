@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1194" width="1600" height="1194" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1252" width="1600" height="1252" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
   <defs>
     <linearGradient id="nb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3fb950"/><stop offset="1" stop-color="#3d8bff"/></linearGradient>
   </defs>
-  <rect width="1600" height="1194" rx="30" fill="#0b0d12"/>
+  <rect width="1600" height="1252" rx="30" fill="#0b0d12"/>
   <rect x="60" y="56" width="92" height="34" rx="17" fill="#3fb950"/>
   <text x="106" y="79" text-anchor="middle" font-size="17" font-weight="800" fill="#0b0d12" letter-spacing="1.5">NEW</text>
   <text x="176" y="84" font-size="34" font-weight="700" fill="#ffffff">LibUltraPkg: UltraPack's own package library</text>
   <text x="60" y="130" font-size="18" fill="#b8c2d3">Compared with LibProsperoPkg 1.2.0, the library it grew out of. Every fix has a test that fails on the old code.</text>
-  <rect x="40" y="180" width="1520" height="840" rx="20" fill="#12161e" stroke="#262d3a"/>
-  <rect x="1070" y="180" width="490" height="840" rx="20" fill="#0f1f17" stroke="#24452f"/>
+  <rect x="40" y="180" width="1520" height="898" rx="20" fill="#12161e" stroke="#262d3a"/>
+  <rect x="1070" y="180" width="490" height="898" rx="20" fill="#0f1f17" stroke="#24452f"/>
   <text x="80" y="220" font-size="15" font-weight="600" fill="#6b7385" letter-spacing="2.5">WHAT</text>
   <text x="690" y="220" font-size="15" font-weight="600" fill="#6b7385" letter-spacing="2.5">LIBPROSPEROPKG 1.2.0</text>
   <text x="1120" y="220" font-size="15" font-weight="700" fill="#3fb950" letter-spacing="2.5">LIBULTRAPKG</text>
@@ -89,15 +89,21 @@
   <text x="690" y="982.0" font-size="18" fill="#9aa3b2">did not unpack</text>
   <circle cx="1100" cy="975.0" r="10" fill="#13361f"/><path d="M1095 975.0 l3.5 3.5 l6.5 -7" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="1120" y="982.0" font-size="18" font-weight="600" fill="#e7ebf2">unpack</text>
-  <text x="800" y="1074" text-anchor="middle" font-size="15" font-weight="600" fill="#6b7385" letter-spacing="2.5">ALSO ULTRAPACK'S OWN CODE</text>
-  <rect x="185" y="1094" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
-  <text x="300" y="1122" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">ZSTD packs</text>
-  <rect x="435" y="1094" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
-  <text x="550" y="1122" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">LZ4 packs</text>
-  <rect x="685" y="1094" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
-  <text x="800" y="1122" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">AMPR index</text>
-  <rect x="935" y="1094" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
-  <text x="1050" y="1122" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">PlayGo writer</text>
-  <rect x="1185" y="1094" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
-  <text x="1300" y="1122" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">Package checks</text>
+  <line x1="60" y1="1004" x2="1540" y2="1004" stroke="#1d232e"/>
+  <text x="80" y="1040.0" font-size="19" font-weight="600" fill="#e7ebf2">Many identical blocks</text>
+  <circle cx="670" cy="1033.0" r="10" fill="#2a1518"/><path d="M666 1029.0 l8 8 M674 1029.0 l-8 8" stroke="#f47067" stroke-width="2" stroke-linecap="round"/>
+  <text x="690" y="1040.0" font-size="18" fill="#9aa3b2">moved, game did not start</text>
+  <circle cx="1100" cy="1033.0" r="10" fill="#13361f"/><path d="M1095 1033.0 l3.5 3.5 l6.5 -7" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1120" y="1040.0" font-size="18" font-weight="600" fill="#e7ebf2">stored once, official block limits</text>
+  <text x="800" y="1132" text-anchor="middle" font-size="15" font-weight="600" fill="#6b7385" letter-spacing="2.5">ALSO ULTRAPACK'S OWN CODE</text>
+  <rect x="185" y="1152" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
+  <text x="300" y="1180" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">ZSTD packs</text>
+  <rect x="435" y="1152" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
+  <text x="550" y="1180" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">LZ4 packs</text>
+  <rect x="685" y="1152" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
+  <text x="800" y="1180" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">AMPR index</text>
+  <rect x="935" y="1152" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
+  <text x="1050" y="1180" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">PlayGo writer</text>
+  <rect x="1185" y="1152" width="230" height="44" rx="14" fill="#101a2c" stroke="#22314a"/>
+  <text x="1300" y="1180" text-anchor="middle" font-size="17" font-weight="700" fill="#7ab0ff">Package checks</text>
 </svg>

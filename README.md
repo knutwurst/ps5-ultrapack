@@ -32,9 +32,9 @@ The app used to be called PS5 FFPFSC ULTRA.
   <img src="images/libultrapkg.png" alt="LibUltraPkg compared with LibProsperoPkg 1.2.0, row by row" width="900">
 </p>
 
-- **fPKG: LibUltraPkg, UltraPack's own package library.** It started from LibProsperoPkg 1.2.0 and has been reworked throughout. **Packages follow the format of official PS5 packages:** file system layout, PlayGo with up to 1000 chunks and the chunk layout official packages use, digests, license, build time, metadata placement, executable flags.
+- **fPKG: LibUltraPkg, UltraPack's own package library.** It started from LibProsperoPkg 1.2.0 and has been reworked throughout. **Packages follow the format of official PS5 packages:** file system layout, PlayGo with up to 1000 chunks and the chunk layout official packages use, block deduplication within the official block limits, digests, license, build time, metadata placement, executable flags. **A rebuilt game comes out about the size of the official package.**
 - **24 bugs and quirks of the base library are gone.** 16 bugs fixed, among them Kraken offsets, file names with non-ASCII characters, files of 0xFF bytes that read back as zeros, PlayGo chunks lost on consoles in other languages and the 255-chunk limit. In 8 more places packages now match official ones. Each fix has a test that fails on the old code.
-- **zstd and LZ4 packs and the AMPR index:** own writers and readers, byte for byte the same output as the reference tools. **PlayGo tables:** own writer, with the file data sorted by chunk as in official packages.
+- **zstd and LZ4 packs and the AMPR index:** own writers and readers, byte for byte the same output as the reference tools. **PlayGo tables:** own writer, with the file data sorted by chunk as in official packages, also when a rebuild keeps the game's own PlayGo set.
 - **Tested on the console** and compared byte for byte with the old library on real games.
 
 The few deliberate differences from official packages keep backported games and fake packages working; [`CHANGES.md`](backend/native/src/LibUltraPkg/CHANGES.md) lists every one of them with its reason, next to every change made to LibProsperoPkg. Thanks to SvenGDK and drakmor, whose LibProsperoPkg made this possible.
@@ -143,7 +143,7 @@ python3 backend/cli.py <game folder> <out>/Game.exfat --to exfat --lz4 [--lz4-pr
 
 ## Building `.pkg` files
 
-The app builds PS5 debug fake packages natively, without Wine or Sony's DLL. It builds on SvenGDK's LibProsperoPkg, in the form of drakmor's 1.2.0 fork, inside a .NET tool that ships with the app. The library is built from source in this repo as LibUltraPkg: a fork of LibProsperoPkg with substantial changes (`backend/native/src/LibUltraPkg/`). Where the library deviates from how official packages are built, the tool does it itself: it writes the PlayGo tables with up to 1000 chunks, every file in its own chunk and 16-bit chunk ids, lays the file data out in chunk order, checks file and folder names against the limits of the format, and checks every package against the rules of the format.
+The app builds PS5 debug fake packages natively, without Wine or Sony's DLL, through LibUltraPkg, its own package library (`backend/native/src/LibUltraPkg/`), inside a .NET tool that ships with the app. LibUltraPkg grew out of SvenGDK's LibProsperoPkg (drakmor's 1.2.0 fork) and is built from source in this repo. It writes the PlayGo tables with up to 1000 chunks, every file in its own chunk and 16-bit chunk ids, lays the file data out in chunk order, stores identical blocks once with at most 32 block entries per 256 KiB as official packages do, checks file and folder names against the limits of the format, and checks every package against the rules of the format.
 
 I've tested this on a retail PS5 on firmware 11.60 with kstuff-lite: both homebrew and a retail game built this way install and launch, and the game keeps its saves. Which firmware a package runs on depends on the jailbreak, not on the builder.
 
