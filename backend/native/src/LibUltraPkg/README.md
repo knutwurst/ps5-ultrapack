@@ -87,5 +87,5 @@ dump.
 `../ultrapkg-tool/PkgTool.csproj` references this project; `BUILD_PKG_TOOL.sh` (macOS) and
 `BUILD_PKG_TOOL.ps1` (Windows) build both. The project targets net9.0 with C# 13 (newer compilers
 bind some calls differently under C# 14) and needs a .NET 9 SDK or newer. The NuGet dependencies are
-the versions 1.2.0 was compiled against: BCnEncoder.Net 2.3.0, CommunityToolkit.HighPerformance 8.4.0,
-Magick.NET-Q8-AnyCPU 14.15.0.
+the versions 1.2.0 was compiled against, BCnEncoder.Net 2.3.0 and Magick.NET-Q8-AnyCPU 14.15.0, and
+CommunityToolkit.HighPerformance 8.4.2 (1.2.0 had 8.4.0).

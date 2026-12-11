@@ -44,13 +44,13 @@ done
 rm -rf "${OUT}"
 
 # 7-Zip, pinned and checked; 7zzs is the static build, so no glibc version ties it down
-VER=2604
-LINUX_SHA=fc0327ba27e89bd086cf426dff17d77de582953cdbbc10a6576540a06853ffcd
+VER=2606
+LINUX_SHA=2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e
 DL="build/7zip-${VER}"
 TAR="${DL}/7z${VER}-linux-x64.tar.xz"
 mkdir -p "${DL}"
 if [[ ! -f "${TAR}" ]] || ! echo "${LINUX_SHA}  ${TAR}" | sha256sum -c --status; then
-    curl -fsSL --retry 5 --retry-all-errors -o "${TAR}" "https://www.7-zip.org/a/7z${VER}-linux-x64.tar.xz"
+    curl -fsSL --retry 5 --retry-all-errors -o "${TAR}" "https://github.com/ip7z/7zip/releases/download/${VER:0:2}.${VER:2}/7z${VER}-linux-x64.tar.xz"
 fi
 echo "${LINUX_SHA}  ${TAR}" | sha256sum -c --quiet
 rm -rf "${DL}/linux"

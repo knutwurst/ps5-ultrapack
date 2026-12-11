@@ -15,6 +15,28 @@ PKG TOOL
   - Packages fill the inode table's block pointers and leave the game
     and target digests of an application empty, as official packages
     do. Console-tested on firmware 11.60.
+  - Validate fails a package with fewer PlayGo chunks than the game's
+    CustomChunkMapping asks for; such a game never loads the files mapped
+    to the missing chunks. Verify PKGs already flagged it and shows it once.
+  - File and folder names follow the format's limits. A name over 255
+    bytes (UTF-8) or two names in one folder that differ only in upper
+    and lower case stop the build before any work, with the path named,
+    and fail validate. Names outside printable ASCII, names with one of
+    " * / : ; < > ? \ |, empty, all-dot or trailing space or dot names,
+    paths over 999 bytes and folders deeper than 32 levels are warnings;
+    the build keeps such names byte for byte, without Unicode normalization.
+
+DEPENDENCIES
+
+  - OpenSSL 3.5.10 (was 3.5.9), 7-Zip 26.06 (was 26.04; now fetched from
+    the project's GitHub releases), UnRAR source 7.23 (was 7.21),
+    py7zr 1.1.4, backports.zstd 1.8.1, CommunityToolkit.HighPerformance
+    8.4.2.
+  - MkPFS 1.1.0 (was 1.0.0): automatic backend selection no longer picks
+    ISA-L. The app always uses stdlib zlib, so images come out byte for
+    byte as before; checked on a test folder.
+  - CHECK_UPDATES.py reads the UnRAR version from the source archive:
+    rarlab's file names count up and do not match the version.
 
 ZSTD PACKS
 

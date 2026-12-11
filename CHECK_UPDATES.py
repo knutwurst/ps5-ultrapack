@@ -80,12 +80,23 @@ check("OpenSSL", lambda: add("OpenSSL 3.5 LTS", pin("BUILD_OPENSSL.sh", r"^VER=(
 check("7-Zip", lambda: add("7-Zip", pin("FETCH_7ZIP.sh", r"^VER=(\S+)"),
                            max((m.replace(".", "") for m in re.findall(r"7-Zip (\d+\.\d+)", http("https://www.7-zip.org/download.html"))),
                                key=norm, default="?")))
+@__import__("functools").cache
+def unrar_latest() -> tuple[str, str]:
+    # rarlab's file names count up (unrarsrc-7.3.2 holds 7.30 beta 2); the version is in version.hpp
+    import io, tarfile
+    name = re.search(r"unrarsrc-[\d.]+?\.tar\.gz", http("https://www.rarlab.com/rar_add.htm")).group(0)
+    with urllib.request.urlopen(urllib.request.Request("https://www.rarlab.com/rar/" + name, headers=UA), timeout=60) as r:
+        with tarfile.open(fileobj=io.BytesIO(r.read()), mode="r:gz") as t:
+            hpp = t.extractfile("unrar/version.hpp").read().decode()
+    v = {k: int(n) for k, n in re.findall(r"RARVER_(\w+)\s+(\d+)", hpp)}
+    beta = f" beta {v['BETA']}" if v.get("BETA") else ""
+    return f"{v['MAJOR']}.{v['MINOR']:02d}{beta}", "" if not beta else f"{name} is a beta; take a release only"
+
+
 check("UnRAR", lambda: add("UnRAR source",
                            pin("backend/unrar/src/version.hpp", r"RARVER_MAJOR\s+(\d+)") + "."
                            + pin("backend/unrar/src/version.hpp", r"RARVER_MINOR\s+(\d+)"),
-                           # rarlab names 7.32 "unrarsrc-7.3.2"
-                           (lambda m: m.group(1) + "." + m.group(2).replace(".", "") if m else "?")(
-                               re.search(r"unrarsrc-(\d+)\.([\d.]+?)\.tar", http("https://www.rarlab.com/rar_add.htm")))))
+                           *unrar_latest(), newer=None if "beta" not in unrar_latest()[0] else False))
 check("MkPFS", lambda: add("MkPFS (vendored)", pin("backend/mkpfs/__init__.py", r'__version__: str = "([^"]+)"'),
                            gh_release("PSBrew/MkPFS")))
 check("LibProsperoPkg", lambda: add("LibProsperoPkg (drakmor fork)", "1.2.0+a3ee4c1a", gh_head("drakmor/LibProsperoPkg"),

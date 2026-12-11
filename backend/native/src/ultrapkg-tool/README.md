@@ -71,7 +71,7 @@ source is kept in the repo.
    `../LibUltraPkg/` (a project reference; its provenance and changes are in its
    `README.md` and `CHANGES.md`). Every other dependency is a NuGet package pinned in
    `PkgTool.csproj` and `../LibUltraPkg/LibUltraPkg.csproj` (BCnEncoder.Net 2.3.0,
-   CommunityToolkit.HighPerformance 8.4.0, Magick.NET-Q8-AnyCPU 14.15.0 including the
+   CommunityToolkit.HighPerformance 8.4.2, Magick.NET-Q8-AnyCPU 14.15.0 including the
    native ImageMagick library); the publish step restores them.
 3. From the repository root, build and install both files into `backend/native/`:
 
