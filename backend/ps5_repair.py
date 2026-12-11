@@ -56,13 +56,14 @@ def playgo_chunks_without_extent(data: bytes | None) -> list[int]:
 
 
 def playgo_format_rules(chunk_dat: bytes | None, ficm: bytes | None = None, hash_table: bytes | None = None,
-                        need: int | None = None) -> dict:
-    """playgo-chunk.dat (and the file map) against the rules of the PlayGo format: {'errors', 'warnings'};
-    need: the chunks the game's CustomChunkMapping asks for"""
-    errors, warnings = [], []
+                        need: int | None = None, own: bool = False) -> dict:
+    """playgo-chunk.dat (and the file map) against the rules of the PlayGo format: {'errors', 'warnings', 'info'};
+    need: the chunks the game's CustomChunkMapping asks for; own: the game's own set as shipped, whose
+    fragmented chunks are only info (official packages have them too)"""
+    errors, warnings, info = [], [], []
     d = chunk_dat or b""
     if len(d) < 0x100 or d[:4] != b"plgx":
-        return {"errors": ["not a playgo-chunk.dat"], "warnings": []}
+        return {"errors": ["not a playgo-chunk.dat"], "warnings": [], "info": []}
     u16 = lambda o: struct.unpack_from("<H", d, o)[0]
     u32 = lambda o: struct.unpack_from("<I", d, o)[0]
     u64 = lambda o: struct.unpack_from("<Q", d, o)[0]
@@ -79,11 +80,11 @@ def playgo_format_rules(chunk_dat: bytes | None, ficm: bytes | None = None, hash
         errors.append(f"{scen} scenarios, the format allows 1..5")
     sec = [(u32(0xC0 + 8 * i), u32(0xC4 + 8 * i)) for i in range(7)]
     if any(o + z > len(d) for o, z in sec):
-        return {"errors": errors + ["a section runs past the end of the file"], "warnings": warnings}
+        return {"errors": errors + ["a section runs past the end of the file"], "warnings": warnings, "info": info}
     (o1, z1), (o2, z2), (o3, z3), (o4, z4), (o5, z5), (o6, z6), (o7, z7) = sec
     if z1 != 32 * n or z4 != 16 * n_m or z5 != 32 * scen:
         errors.append("section sizes do not match the chunk, range or scenario count")
-        return {"errors": errors, "warnings": warnings}
+        return {"errors": errors, "warnings": warnings, "info": info}
     ranges = [(u64(o4 + 16 * i) & 0xFFFFFFFFFFFF, u64(o4 + 16 * i + 8) & 0xFFFFFFFFFFFF) for i in range(n_m)]
     owned = [0] * n_m
     label_at = 0
@@ -99,7 +100,7 @@ def playgo_format_rules(chunk_dat: bytes | None, ficm: bytes | None = None, hash
         if cmask == 0 and not cnt and (locus != 3 or attr8 != 0):
             errors.append(f"chunk {c}: an unused chunk needs req_locus 3 and attribute 0")
         if cnt > 2:
-            warnings.append(f"chunk {c} lies in {cnt} ranges (more than 2 counts as fragmented)")
+            (info if own else warnings).append(f"chunk {c} lies in {cnt} ranges (more than 2 counts as fragmented)")
         if lst + 4 * cnt > z2:
             errors.append(f"chunk {c}: its range list runs past section 2")
             continue
@@ -166,7 +167,7 @@ def playgo_format_rules(chunk_dat: bytes | None, ficm: bytes | None = None, hash
             no_data = sorted(c for c in used if c < n and not u32(o1 + 32 * c + 4))
             if no_data:
                 errors.append(f"{len(no_data)} chunk(s) hold files but own no range (first: chunk {no_data[0]})")
-    return {"errors": errors, "warnings": warnings}
+    return {"errors": errors, "warnings": warnings, "info": info}
 
 
 def pak_chunk_need(entries) -> dict | None:
@@ -530,21 +531,26 @@ def playgo_info(pkg, entries, td: Path) -> dict:
     pg = _pkg_member(pkg, "sce_sys/playgo-chunk.dat", entries, td) if need > 1 or paks["empty"] else None
     ficm = _pkg_member(pkg, "sce_sys/playgo-ficm.dat", entries, td) if pg else None
     hasht = _pkg_member(pkg, "sce_sys/playgo-hash-table.dat", entries, td) if pg else None
+    kind = playgo_kind(pkg) if pg else {}
     return {"chunks": playgo_chunk_count(pg), "need": need, "why": ue.get("why", ""),
             "mappings": (ue.get("mappings") or [])[:5], "empty": paks["empty"],
-            "generated": playgo_generated(pkg) if pg else True, "no_extent": playgo_chunks_without_extent(pg),
-            "assigned": bool(ficm) and any(ficm[0x10:]),
-            "rules": playgo_format_rules(pg, ficm, hasht) if pg else None}
+            "generated": not (kind.get("own") or kind.get("official")), "own": bool(kind.get("own")),
+            "no_extent": playgo_chunks_without_extent(pg), "assigned": bool(ficm) and any(ficm[0x10:]),
+            "rules": playgo_format_rules(pg, ficm, hasht, own=bool(kind.get("own"))) if pg else None}
+
+
+def playgo_kind(pkg) -> dict:
+    """{'own', 'official'} of a package's PlayGo set, as the tool decides with the rule the build uses"""
+    try:
+        return fpkg.playgo_own(Path(pkg))
+    except Exception:
+        return {}
 
 
 def playgo_generated(pkg) -> bool:
-    """made up by a packer: neither the game's own set nor the official layout of its chunk mapping (the tool
-    decides, with the rule the build uses)"""
-    try:
-        r = fpkg.playgo_own(Path(pkg))
-        return not (r.get("own") or r.get("official"))
-    except Exception:
-        return True
+    """made up by a packer: neither the game's own set nor the official layout of its chunk mapping"""
+    r = playgo_kind(pkg)
+    return not (r.get("own") or r.get("official"))
 
 
 def _bytes_or_none(n) -> str:
@@ -909,8 +915,14 @@ def findings(info: dict, console_fw: str | None = None) -> list[dict]:
         if rules and rules["errors"]:
             own("playgo.rules", "PlayGo", "fail", FIX_PLAYGO,
                 "the PlayGo set breaks a rule of the PlayGo format: {first}", first=rules["errors"][0])
+        elif rules and rules.get("warnings"):
+            own("playgo.rules", "PlayGo", "warn", None,
+                "the PlayGo set follows the rules of the PlayGo format, with a warning: {first}", first=rules["warnings"][0])
         elif rules:
             own("playgo.rules", "PlayGo", "pass", None, "the PlayGo set follows the rules of the PlayGo format")
+        if rules and rules.get("info") and not rules["errors"]:
+            own("playgo.fragmented", "PlayGo", "info", None,
+                "the game's own PlayGo set, as shipped: {first}; official packages have this too", first=rules["info"][0])
     ampr = info.get("ampr") or {}
     if ampr.get("emu") and not ampr.get("index"):
         own("ampr.index", "AMPR", "fail", FIX_REBUILD,

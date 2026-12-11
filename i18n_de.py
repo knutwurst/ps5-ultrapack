@@ -1572,6 +1572,8 @@ GERMAN: dict[str, str] = {
     "{have} PlayGo chunk(s), every file in the chunk the game's config names": "{have} PlayGo-Chunk(s), jede Datei in dem Chunk, den die Konfiguration des Spiels nennt",
     "the PlayGo set breaks a rule of the PlayGo format: {first}": "der PlayGo-Satz verletzt eine Regel des PlayGo-Formats: {first}",
     "the PlayGo set follows the rules of the PlayGo format": "der PlayGo-Satz hält die Regeln des PlayGo-Formats ein",
+    "the PlayGo set follows the rules of the PlayGo format, with a warning: {first}": "der PlayGo-Satz hält die Regeln des PlayGo-Formats ein, mit einer Warnung: {first}",
+    "the game's own PlayGo set, as shipped: {first}; official packages have this too": "der eigene PlayGo-Satz des Spiels, wie ausgeliefert: {first}; offizielle Pakete haben das auch",
     "{n} of the {have} PlayGo chunks own no data (first: chunk {first}); the game's config ties files to them, so it may never load those files": "{n} der {have} PlayGo-Chunks haben keine Daten (erster: Chunk {first}); die Konfiguration des Spiels ordnet ihnen Dateien zu, das Spiel lädt diese Dateien womöglich nie",
     "{n} empty pak file(s), e.g. {first}, with {have} PlayGo chunks: the game loads them and crashes at start": "{n} leere Pak-Datei(en), z. B. {first}, bei {have} PlayGo-Chunks: das Spiel lädt sie und stürzt beim Start ab",
     "{have} PlayGo chunk(s), as many as the game's config asks for ({need})": "{have} PlayGo-Chunk(s), so viele wie die Konfiguration des Spiels verlangt ({need})",

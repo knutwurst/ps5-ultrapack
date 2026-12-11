@@ -4,6 +4,7 @@
 import json
 import sys
 import tempfile
+import struct
 import unittest
 from pathlib import Path
 
@@ -331,6 +332,58 @@ class LihAndBackportMagic(unittest.TestCase):
                 "ident": {"content_type": 32}}
         v = r.verdict(info)
         self.assertEqual(v["state"], "ok")
+
+
+def _chunk_dat(lists: list[list[int]], n_m: int) -> bytes:
+    n, scen, mask = len(lists), 1, 1
+    o1 = 0x100; s1 = 32 * n
+    o2 = o1 + s1; s2 = 4 * sum(len(x) for x in lists)
+    o3 = o2 + s2; s3 = n
+    o4 = (o3 + s3 + 15) & ~15; s4 = 16 * n_m
+    o5 = o4 + s4; s5 = 32 * scen
+    o6 = o5 + s5; s6 = 2 * n
+    o7 = o6 + s6; s7 = 1
+    d = bytearray((o7 + s7 + 15) & ~15)
+    d[0:4] = b"plgx"
+    struct.pack_into("<H", d, 0x0A, n); struct.pack_into("<H", d, 0x0E, scen); struct.pack_into("<I", d, 0x10, len(d))
+    struct.pack_into("<I", d, 0x20, n_m); struct.pack_into("<Q", d, 0x38, mask)
+    for i, (o, z) in enumerate(((o1, s1), (o2, s2), (o3, s3), (o4, s4), (o5, s5), (o6, s6), (o7, s7))):
+        struct.pack_into("<II", d, 0xC0 + 8 * i, o, z)
+    at = 0
+    for c, ids in enumerate(lists):
+        a = o1 + 32 * c
+        d[a] = 0x80; d[a + 2] = 3
+        struct.pack_into("<I", d, a + 4, len(ids)); struct.pack_into("<Q", d, a + 0x10, mask)
+        struct.pack_into("<II", d, a + 0x18, at, c)
+        for k, i in enumerate(ids):
+            struct.pack_into("<I", d, o2 + at + 4 * k, i)
+        at += 4 * len(ids)
+    for i in range(n_m):
+        struct.pack_into("<QQ", d, o4 + 16 * i, i * 0x10000, 0x10000)
+    d[o5] = 0x21
+    struct.pack_into("<HHI", d, o5 + 0x14, n, n, 0)
+    for c in range(n):
+        struct.pack_into("<H", d, o6 + 2 * c, c)
+    return bytes(d)
+
+
+class PlayGoFragmented(unittest.TestCase):
+    def test_own_set_is_info_others_warn(self):
+        dat = _chunk_dat([[0, 2, 4], [1], [3]], 5)
+        made = r.playgo_format_rules(dat)
+        own = r.playgo_format_rules(dat, own=True)
+        self.assertEqual((made["errors"], own["errors"]), ([], []))
+        self.assertEqual(made["warnings"], ["chunk 0 lies in 3 ranges (more than 2 counts as fragmented)"])
+        self.assertEqual((own["warnings"], own["info"]), ([], made["warnings"]))
+        self.assertEqual(r.playgo_format_rules(_chunk_dat([[0, 2], [1]], 3)), {"errors": [], "warnings": [], "info": []})
+
+    def test_verify_rows(self):
+        dat = _chunk_dat([[0, 2, 4], [1], [3]], 5)
+        base = {"chunks": 3, "need": 0, "empty": [], "generated": True, "assigned": False, "no_extent": []}
+        rows = lambda pg: {x["check"]: x["level"] for x in r.findings({"playgo": pg}) if x["check"].startswith("playgo.")}
+        self.assertEqual(rows({**base, "rules": r.playgo_format_rules(dat)}).get("playgo.rules"), "warn")
+        got = rows({**base, "generated": False, "own": True, "rules": r.playgo_format_rules(dat, own=True)})
+        self.assertEqual((got.get("playgo.rules"), got.get("playgo.fragmented")), ("pass", "info"))
 
 
 class PlayGoChunks(unittest.TestCase):

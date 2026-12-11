@@ -23,6 +23,9 @@ PKG TOOL
     the metadata tail. Before, chunk 0 could lie in several ranges, which
     the official checker calls very fragmented. Games in one chunk build
     byte for byte as before. Console-tested on firmware 11.60.
+  - Verify PKGs shows a fragmented PlayGo chunk (more than 2 ranges) as a
+    warning for a set a packer made, and as information for the game's own
+    set as shipped: official packages have such chunks too.
   - File and folder names follow the format's limits. A name over 255
     bytes (UTF-8) or two names in one folder that differ only in upper
     and lower case stop the build before any work, with the path named,
