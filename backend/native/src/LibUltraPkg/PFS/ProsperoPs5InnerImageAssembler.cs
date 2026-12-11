@@ -1724,7 +1724,7 @@ public sealed class ProsperoPs5InnerImageAssembler
 					onDiskOffset = -1L;
 					destination.Write(result.Data, 0, num3);
 				}
-				else if (!deduplicator.TryReuse(prosperoInnerDataBlockChunk, result.Integrity, out onDiskOffset))
+				else if (SourceHooks.NoDedup || !deduplicator.TryReuse(prosperoInnerDataBlockChunk, result.Integrity, out onDiskOffset))
 				{
 					if (result.Data.Length < num3)
 					{
@@ -1734,7 +1734,7 @@ public sealed class ProsperoPs5InnerImageAssembler
 					destination.Write(result.Data, 0, num3);
 					deduplicator.Remember(prosperoInnerDataBlockChunk, result.Integrity, onDiskOffset);
 				}
-				if (deduplicate)
+				if (deduplicate && !SourceHooks.NoDedup)
 				{
 					CompressionCacheKey? cacheKey = result.CacheKey;
 					if (cacheKey.HasValue)
@@ -2796,6 +2796,10 @@ public sealed class ProsperoPs5InnerImageAssembler
 			PhysicalCopyExtent[] extents = PhysicalLayoutStream.Normalize(list2, originalEnd, adaptiveDedupPlan.EndOffset);
 			selected = new PhysicalLayoutPlan("adaptive deduplication", adaptiveDedupPlan.EndOffset, new Dictionary<long, long>(), extents, Enumerable.Count(list2, (PhysicalCopyExtent e) => e.Source != e.Destination), list2.Where((PhysicalCopyExtent e) => e.Source != e.Destination).Sum((PhysicalCopyExtent e) => e.Length), adaptiveDedupPlan);
 			deduplicator.SetFinalStatistics(adaptiveDedupPlan.ReusedBlockCount, adaptiveDedupPlan.ReusedBytes, Math.Max(0, reusedBlockCount - adaptiveDedupPlan.ReusedBlockCount));
+		}
+		if (selected.Dedup != null)
+		{
+			_log($"[WARN] Inner layout: the adaptive-deduplication plan was taken ({selected.MovedBytes:N0} bytes moved); a package laid out this way has never been tested on a console.");
 		}
 		_log($"Inner layout planning: 100% (selected {selected.Name}; {originalEnd:N0}->{selected.End:N0} bytes; {selected.Extents.Length:N0} copy ranges; {selected.MovedBytes:N0} moved bytes).");
 		if (selected.Dedup != null)

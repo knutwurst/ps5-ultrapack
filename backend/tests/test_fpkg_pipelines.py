@@ -1568,6 +1568,102 @@ def test_playgo_chunk_order(r: Runner):
                 d_.unlink(missing_ok=True)
 
 
+def test_playgo_coverage_shapes(r: Runner):
+    # ranges that cover more than the image start on a console (an original package had 82 MiB more): a warning;
+    # ranges that cover less stay an error
+    src = r.work / "cover_src"; out = r.work / "cover_out"
+    for d in (src, out):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src); out.mkdir()
+    try:
+        rc, log = r.run_tool(["build", str(src), str(out), "--content-id", "UP9000-PPSA99099_00-PROSPERO00000000",
+                              "--title-id", "PPSA99099", "--kraken-backend", "builtin"])
+        pkg = next(out.glob("*.pkg"), None)
+        if not r.check("cover.build", rc == 0 and pkg is not None, "built", log[-300:]):
+            return
+        good = pkg.read_bytes()
+        at = good.find(b"plgx")
+        o4 = struct.unpack_from("<I", good, at + 0xC0 + 3 * 8)[0]
+        n_m = struct.unpack_from("<I", good, at + 0x20)[0]
+        last = at + o4 + 16 * (n_m - 1) + 8
+        size = struct.unpack_from("<Q", good, last)[0]
+        rows = {}
+        for tag, new_size in (("more", size + 0x50000), ("less", size - 0x10000)):
+            data = bytearray(good)
+            struct.pack_into("<Q", data, last, new_size)
+            pkg.write_bytes(bytes(data))
+            rc, outj = r.run_tool(["validate", str(pkg), "--json"])
+            got = {c["Check"]: c for c in json.loads(outj).get("results", [])} if outj.strip().startswith("{") else {}
+            rows[tag] = got.get("cnt.playgo-layout", {})
+        pkg.write_bytes(good)
+        r.check("cover.more-is-warn", rows["more"].get("Level") == "warn" and "more than the image" in rows["more"].get("Message", ""),
+                "ranges past the image are a warning", str(rows["more"]))
+        r.check("cover.less-is-fail", rows["less"].get("Level") == "fail" and "less than the image" in rows["less"].get("Message", ""),
+                "ranges short of the image stay an error", str(rows["less"]))
+    finally:
+        for d in (src, out):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_dedup_switch(r: Runner):
+    # shared blocks far apart overflow the one-byte U2C deltas; the default build then takes the adaptive plan
+    # and says so, --no-dedup (or PKGTOOL_NO_DEDUP=1) stores the blocks again and keeps the original plan
+    import random
+    rnd = random.Random(7)
+    src = r.work / "dedup_src"; shutil.rmtree(src, ignore_errors=True)
+    shutil.copytree(fetch_hbt(r.work / "hbt"), src)
+    (src / "data").mkdir()
+    same_block = rnd.randbytes(4096)
+    names = []
+    for i in range(300):
+        for kind, data in (("a", same_block), ("b", rnd.randbytes(4096))):
+            n = f"f{i:03d}{kind}.bin"
+            (src / "data" / n).write_bytes(data)
+            names.append(n)
+    ids = ["--content-id", "UP9000-PPSA99099_00-PROSPERO00000000", "--title-id", "PPSA99099", "--kraken-backend", "builtin",
+           "--deterministic"]
+    made = [src]
+    try:
+        results = {}
+        for tag, extra, env in (("default", [], None), ("flag", ["--no-dedup"], None), ("env", [], "1")):
+            out = r.work / f"dedup_{tag}"; shutil.rmtree(out, ignore_errors=True); out.mkdir(); made.append(out)
+            old = os.environ.pop("PKGTOOL_NO_DEDUP", None)
+            if env:
+                os.environ["PKGTOOL_NO_DEDUP"] = env
+            try:
+                rc, log = r.run_tool(["build", str(src), str(out), *ids, *extra])
+            finally:
+                os.environ.pop("PKGTOOL_NO_DEDUP", None)
+                if old is not None:
+                    os.environ["PKGTOOL_NO_DEDUP"] = old
+            pkg = next(out.glob("*.pkg"), None)
+            rcv, vout = r.run_tool(["validate", str(pkg)]) if pkg else (1, "")
+            rcb, bout = r.run_tool(["verify-blocks", str(pkg)]) if pkg else (1, "")
+            x = r.work / f"dedup_{tag}_x"; shutil.rmtree(x, ignore_errors=True); made.append(x)
+            if pkg:
+                r.run_tool(["extract-inner", str(pkg), str(x)])
+            same = all((x / "data" / n).is_file() and (x / "data" / n).read_bytes() == (src / "data" / n).read_bytes()
+                       for n in names)
+            results[tag] = (rc, pkg, log, rcv, '"bad":0' in bout.replace(" ", ""), same)
+        rc, pkg, log, rcv, blocks_ok, same = results["default"]
+        r.check("dedup.default-warns", rc == 0 and pkg is not None and "[WARN] Inner layout: the adaptive-deduplication plan" in log
+                and "selected adaptive deduplication" in log and rcv == 0 and blocks_ok and same,
+                "the adaptive plan is taken, logged as a warning, and the package checks out", log[-400:])
+        for tag in ("flag", "env"):
+            rc, pkg, log, rcv, blocks_ok, same = results[tag]
+            r.check(f"dedup.off-{tag}", rc == 0 and pkg is not None and "--no-dedup: identical blocks are stored again" in log
+                    and "selected original" in log and "[WARN] Inner layout" not in log and "Inner block deduplication: reused" not in log
+                    and rcv == 0 and blocks_ok and same,
+                    "no shared blocks, the original plan, valid and byte for byte the same files", log[-400:])
+        if results["default"][1] and results["flag"][1]:
+            r.check("dedup.off-larger", results["flag"][1].stat().st_size > results["default"][1].stat().st_size,
+                    "the package without sharing is larger",
+                    f"{results['flag'][1].stat().st_size} vs {results['default'][1].stat().st_size}")
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_unreal_layout_guards(r: Runner):
     sec = "[/Script/PS5PlatformEditor.PS5TargetSettings]\n"
     rule = lambda pak, n: f'+CustomChunkMapping=(Pattern="game/content/paks/{pak}",ChunkId={n},Type=Main)\n'
@@ -3258,6 +3354,8 @@ def main():
         ("non-ASCII names round trip",      test_non_ascii_names),
         ("name limits",                     test_name_limits),
         ("PlayGo chunk order",              test_playgo_chunk_order),
+        ("dedup switch",                    test_dedup_switch),
+        ("PlayGo coverage shapes",          test_playgo_coverage_shapes),
         ("damaged blocks refused",          test_damaged_blocks_refused),
         ("cut packages refused",            test_cut_package_refused),
         ("empty folders extracted",         test_empty_folders_extracted),

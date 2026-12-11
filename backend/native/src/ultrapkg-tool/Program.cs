@@ -57,6 +57,7 @@ internal static partial class Program
                 "playgo-own" => CmdPlayGoOwn(args),
                 "ue-chunks" => CmdUeChunks(args),
                 "name-rules" => CmdNameRules(args),
+                "naps-check" => NapsCheck.Cmd(args),
                 "ps4-list" => CmdPs4List(args),
                 "ps4-extract" => CmdPs4Extract(args),
                 "ps4-keystone" => CmdPs4Keystone(args),
@@ -84,6 +85,7 @@ internal static partial class Program
         Console.WriteLine("  list-inner    <pkg> [--passcode P]");
         Console.WriteLine("  path-hash     <path>...   (the hash playgo-hash-table.dat holds for a path)");
         Console.WriteLine("  ue-chunks     <pkg|dir>   (PlayGo chunks an Unreal game's CustomChunkMapping asks for, as JSON)");
+        Console.WriteLine("  naps-check    <pkg>       (the NAPS block table against the official limits: entries per ublock, order, u2c deltas; JSON)");
         Console.WriteLine("  name-rules    <list>      (file and folder names of a UTF-8 list against the format's rules, as JSON; a folder ends in /)");
         Console.WriteLine("  verify-blocks <pkg> [--passcode P]   (every image block against its checksum; reads the whole package)");
         Console.WriteLine("  constant-spans <pkg> [--passcode P]  (Kraken spans stored as one repeated byte, counted by value)");
@@ -140,6 +142,7 @@ internal static partial class Program
         Console.WriteLine("      --no-ampr-index              keep the source's ampr_emu.index as it is (default: when fakelib/");
         Console.WriteLine("                                   libSceAmpr.sprx is shipped, rebuild the index over the packed files)");
         Console.WriteLine("      --regen-playgo               discard source sce_sys/playgo-*.dat and let the builder regenerate them");
+        Console.WriteLine("      --no-dedup                   store identical blocks again instead of sharing them (test switch; a larger package)");
         Console.WriteLine("      --keystone FILE              put FILE (96 bytes) into the package as sce_sys/keystone instead of the source's");
         Console.WriteLine("                                   (a CORRUPT prepared set — wrong format, e.g. JSON under hash-table.dat — is");
         Console.WriteLine("                                   always discarded automatically; this forces it for valid-looking sets too)");
@@ -854,10 +857,15 @@ internal static partial class Program
                             if (id > 0xFF) BP.WriteUInt16LittleEndian(ficmLib.AsSpan(fo), 0);
                         }
                         var info = ProsperoPlayGo.ValidateLayout(flat, ficmLib,
-                                                                 File.ReadAllBytes(Pg("playgo-hash-table.dat")), scen, h.ContentId, mount);
-                        Ok("cnt.playgo-layout", $"{info.ChunkCount} chunk(s), {info.ScenarioCount} scenario(s), {info.ExtentCount} extent(s) covering 0x{info.CoveredBytes:X}"
-                            + (mount != null ? " = the image before the CNT" : "") + $", {info.FileCount:N0} file(s)"
-                            + (overlaps > 0 ? $", {overlaps} chunk change(s) share a 64 KiB block (64 KiB rounding)" : ""));
+                                                                 File.ReadAllBytes(Pg("playgo-hash-table.dat")), scen, h.ContentId, null);
+                        var shape = $"{info.ChunkCount} chunk(s), {info.ScenarioCount} scenario(s), {info.ExtentCount} extent(s) covering 0x{info.CoveredBytes:X}";
+                        var tail = $", {info.FileCount:N0} file(s)" + (overlaps > 0 ? $", {overlaps} chunk change(s) share a 64 KiB block (64 KiB rounding)" : "");
+                        if (mount is not { } m || (ulong)info.CoveredBytes == m)
+                            Ok("cnt.playgo-layout", shape + (mount != null ? " = the image before the CNT" : "") + tail);
+                        else if ((ulong)info.CoveredBytes > m)
+                            Warn("cnt.playgo-layout", shape + $", 0x{(ulong)info.CoveredBytes - m:X} bytes more than the image before the CNT (0x{m:X}); the format does not check this and such a package starts" + tail);
+                        else
+                            Fail("cnt.playgo-layout", shape + $", 0x{m - (ulong)info.CoveredBytes:X} bytes less than the image before the CNT (0x{m:X}) — the set does not describe this image (launch fails with CE-100022-5)");
                     }
                     catch (Exception ex) { Fail("cnt.playgo-layout", ex.Message + " — the set does not describe this image (launch fails with CE-100022-5)"); }
                 }
@@ -1546,6 +1554,7 @@ internal static partial class Program
         // upgradable source: standard like every other fPKG builder; the env var lets a test build pick keep
         string upgradableDrm = (Environment.GetEnvironmentVariable("ULTRAPACK_UPGRADABLE_DRM") ?? "standard").ToLowerInvariant() is "keep" ? "keep" : "standard";
         bool regenPlayGo = false;         // force-discard a prepared PlayGo set even if it validates
+        bool noDedup = false;
         string playGoLayout = "auto";     // official: every file in its own chunk (library patch 13); library: as before
         string? keystoneFile = null;      // --keystone: the save-data key of the game the saves come from
         bool amprIndex = true;            // rebuild ampr_emu.index when the AMPR emulator is shipped
@@ -1703,6 +1712,9 @@ internal static partial class Program
                 case "--keystone": keystoneFile = Need(args, ref i, a); break;
                 case "--regen-playgo":
                     regenPlayGo = true;
+                    break;
+                case "--no-dedup":
+                    noDedup = true;
                     break;
                 case "--playgo-layout":
                 {
@@ -2257,6 +2269,10 @@ internal static partial class Program
         }
 
         if (!opts.DeterministicBuild) opts.CreationTime = DateTime.UtcNow;
+        noDedup |= Environment.GetEnvironmentVariable("PKGTOOL_NO_DEDUP") == "1";
+        LibUltraPkg.Util.SourceHooks.NoDedup = noDedup;
+        if (noDedup)
+            Console.Error.WriteLine("  [layout] --no-dedup: identical blocks are stored again, so the layout never needs the adaptive-deduplication plan (test switch)");
         LibUltraPkg.Util.SourceHooks.StrictOfficial = Environment.GetEnvironmentVariable("PKGTOOL_OFFICIAL_STRICT") == "1";
         if (LibUltraPkg.Util.SourceHooks.StrictOfficial)
             Console.Error.WriteLine("  [strict] PKGTOOL_OFFICIAL_STRICT=1: the non-game flag as official packages have it (console test)");
