@@ -24,6 +24,8 @@ public static class SourceHooks
 
 	public static bool StrictOfficial;
 
+	public static bool NoDedup;
+
 	private static readonly string[] JunkNames =
 	{
 		".ds_store", ".localized", ".lsoverride", ".apdisk", ".volumeicon.icns", "icon\r",

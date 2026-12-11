@@ -23,6 +23,14 @@ PKG TOOL
     the metadata tail. Before, chunk 0 could lie in several ranges, which
     the format counts as very fragmented. Games in one chunk build
     byte for byte as before. Console-tested on firmware 11.60.
+  - A game with many small identical files gets the block table official
+    packages have: at most 32 entries per 256 KiB, with a 256 KiB pad where
+    needed. Before, such a game could be laid out in a way that did not start
+    on a console. Games that never reached the limit build as before.
+  - A rebuild that keeps a game's own PlayGo set puts the files in the order
+    of its chunks and lays the set out like official packages. Before, the
+    set could split into tens of thousands of ranges, and the package did
+    not install.
   - Verify PKGs shows a fragmented PlayGo chunk (more than 2 ranges) as a
     warning for a set a packer made, and as information for the game's own
     set as shipped: official packages have such chunks too.

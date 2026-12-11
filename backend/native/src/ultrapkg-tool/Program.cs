@@ -57,6 +57,7 @@ internal static partial class Program
                 "playgo-own" => CmdPlayGoOwn(args),
                 "ue-chunks" => CmdUeChunks(args),
                 "name-rules" => CmdNameRules(args),
+                "naps-check" => NapsCheck.Cmd(args),
                 "ps4-list" => CmdPs4List(args),
                 "ps4-extract" => CmdPs4Extract(args),
                 "ps4-keystone" => CmdPs4Keystone(args),
@@ -84,6 +85,7 @@ internal static partial class Program
         Console.WriteLine("  list-inner    <pkg> [--passcode P]");
         Console.WriteLine("  path-hash     <path>...   (the hash playgo-hash-table.dat holds for a path)");
         Console.WriteLine("  ue-chunks     <pkg|dir>   (PlayGo chunks an Unreal game's CustomChunkMapping asks for, as JSON)");
+        Console.WriteLine("  naps-check    <pkg>       (the NAPS block table against the official limits: entries per ublock, order, u2c deltas; JSON)");
         Console.WriteLine("  name-rules    <list>      (file and folder names of a UTF-8 list against the format's rules, as JSON; a folder ends in /)");
         Console.WriteLine("  verify-blocks <pkg> [--passcode P]   (every image block against its checksum; reads the whole package)");
         Console.WriteLine("  constant-spans <pkg> [--passcode P]  (Kraken spans stored as one repeated byte, counted by value)");
@@ -140,6 +142,7 @@ internal static partial class Program
         Console.WriteLine("      --no-ampr-index              keep the source's ampr_emu.index as it is (default: when fakelib/");
         Console.WriteLine("                                   libSceAmpr.sprx is shipped, rebuild the index over the packed files)");
         Console.WriteLine("      --regen-playgo               discard source sce_sys/playgo-*.dat and let the builder regenerate them");
+        Console.WriteLine("      --no-dedup                   store identical blocks again instead of sharing them (test switch; a larger package)");
         Console.WriteLine("      --keystone FILE              put FILE (96 bytes) into the package as sce_sys/keystone instead of the source's");
         Console.WriteLine("                                   (a CORRUPT prepared set — wrong format, e.g. JSON under hash-table.dat — is");
         Console.WriteLine("                                   always discarded automatically; this forces it for valid-looking sets too)");
@@ -854,10 +857,15 @@ internal static partial class Program
                             if (id > 0xFF) BP.WriteUInt16LittleEndian(ficmLib.AsSpan(fo), 0);
                         }
                         var info = ProsperoPlayGo.ValidateLayout(flat, ficmLib,
-                                                                 File.ReadAllBytes(Pg("playgo-hash-table.dat")), scen, h.ContentId, mount);
-                        Ok("cnt.playgo-layout", $"{info.ChunkCount} chunk(s), {info.ScenarioCount} scenario(s), {info.ExtentCount} extent(s) covering 0x{info.CoveredBytes:X}"
-                            + (mount != null ? " = the image before the CNT" : "") + $", {info.FileCount:N0} file(s)"
-                            + (overlaps > 0 ? $", {overlaps} chunk change(s) share a 64 KiB block (64 KiB rounding)" : ""));
+                                                                 File.ReadAllBytes(Pg("playgo-hash-table.dat")), scen, h.ContentId, null);
+                        var shape = $"{info.ChunkCount} chunk(s), {info.ScenarioCount} scenario(s), {info.ExtentCount} extent(s) covering 0x{info.CoveredBytes:X}";
+                        var tail = $", {info.FileCount:N0} file(s)" + (overlaps > 0 ? $", {overlaps} chunk change(s) share a 64 KiB block (64 KiB rounding)" : "");
+                        if (mount is not { } m || (ulong)info.CoveredBytes == m)
+                            Ok("cnt.playgo-layout", shape + (mount != null ? " = the image before the CNT" : "") + tail);
+                        else if ((ulong)info.CoveredBytes > m)
+                            Warn("cnt.playgo-layout", shape + $", 0x{(ulong)info.CoveredBytes - m:X} bytes more than the image before the CNT (0x{m:X}); the format does not check this and such a package starts" + tail);
+                        else
+                            Fail("cnt.playgo-layout", shape + $", 0x{m - (ulong)info.CoveredBytes:X} bytes less than the image before the CNT (0x{m:X}) — the set does not describe this image (launch fails with CE-100022-5)");
                     }
                     catch (Exception ex) { Fail("cnt.playgo-layout", ex.Message + " — the set does not describe this image (launch fails with CE-100022-5)"); }
                 }
@@ -930,6 +938,9 @@ internal static partial class Program
             if (junk.Count == 0) Ok("inner.junk", "no OS junk files (._*, .DS_Store, Thumbs.db, ...)");
             else Fail("inner.junk", $"{junk.Count:N0} OS junk file(s) in the package, e.g. {string.Join(", ", junk.Take(3))}");
             ReportNames(NameRules.Check(files.Select(f => img.RelativePath(f)), img.AllDirs().Select(d => img.RelativePath(d))), Ok, Warn, Fail);
+            var naps = NapsCheck.Analyze(img.Layout);
+            if (naps.OutOfOrder > 0 || naps.Unresolvable > 0) Fail("inner.naps", NapsCheck.Text(naps));
+            else Ok("inner.naps", NapsCheck.Text(naps));
             var eboot = files.FirstOrDefault(f => SafeRelative(img.RelativePath(f)) == "eboot.bin");
             if (eboot == null && h.ContentType != 0x20)
                 Ok("inner.eboot", "an add-on needs no eboot.bin");        // 0x20 = application
@@ -1546,6 +1557,7 @@ internal static partial class Program
         // upgradable source: standard like every other fPKG builder; the env var lets a test build pick keep
         string upgradableDrm = (Environment.GetEnvironmentVariable("ULTRAPACK_UPGRADABLE_DRM") ?? "standard").ToLowerInvariant() is "keep" ? "keep" : "standard";
         bool regenPlayGo = false;         // force-discard a prepared PlayGo set even if it validates
+        bool noDedup = false;
         string playGoLayout = "auto";     // official: every file in its own chunk (library patch 13); library: as before
         string? keystoneFile = null;      // --keystone: the save-data key of the game the saves come from
         bool amprIndex = true;            // rebuild ampr_emu.index when the AMPR emulator is shipped
@@ -1704,6 +1716,9 @@ internal static partial class Program
                 case "--regen-playgo":
                     regenPlayGo = true;
                     break;
+                case "--no-dedup":
+                    noDedup = true;
+                    break;
                 case "--playgo-layout":
                 {
                     var v = Need(args, ref i, a).ToLowerInvariant();
@@ -1793,6 +1808,7 @@ internal static partial class Program
         bool pakChunksRaised = false;
         // the game's own set from the dump is what the console expects: never replaced for the mapping
         bool sourceSetIsOwn = false, sourceSetGenerated = false;
+        Func<string, int>? ownChunkOf = null;
         try
         {
             var pgSrc = Path.Combine(srcSceSys, "playgo-chunk.dat");
@@ -1804,6 +1820,21 @@ internal static partial class Program
                 sourceSetGenerated = !own;
                 sourceSetIsOwn = own && !regenPlayGo;
                 if (!own) Console.Error.WriteLine($"  [playgo] the source's PlayGo set is not the game's own ({ownWhy})");
+                if (sourceSetIsOwn && Src("playgo-hash-table.dat") is { } ht && Src("playgo-ficm.dat") is { } fm)
+                {
+                    var cd = File.ReadAllBytes(pgSrc);
+                    int chunks = BP.ReadUInt16LittleEndian(cd.AsSpan(0x0A)), srcRanges = (int)BP.ReadUInt32LittleEndian(cd.AsSpan(0x20));
+                    var assign = OwnAssigner(ht, fm);
+                    int predicted = OwnSetRanges(effectiveSource, assign, chunkSorted: true), limit = Math.Max(srcRanges, chunks + 1);
+                    if (predicted > limit)
+                    {
+                        Console.Error.WriteLine($"  [WARN] [playgo] the game's own set would lie in about {predicted} range(s) in our data order "
+                                                + $"(source {srcRanges}, limit {limit}); laid out anew as with --regen-playgo");
+                        sourceSetIsOwn = false;
+                        regenPlayGo = true;
+                    }
+                    else ownChunkOf = assign;
+                }
             }
             // the library keeps a source set's file assignments as bytes: ids above 255 would wrap
             var ficmSrc = Path.Combine(srcSceSys, "playgo-ficm.dat");
@@ -2257,6 +2288,10 @@ internal static partial class Program
         }
 
         if (!opts.DeterministicBuild) opts.CreationTime = DateTime.UtcNow;
+        noDedup |= Environment.GetEnvironmentVariable("PKGTOOL_NO_DEDUP") == "1";
+        LibUltraPkg.Util.SourceHooks.NoDedup = noDedup;
+        if (noDedup)
+            Console.Error.WriteLine("  [layout] --no-dedup: identical blocks are stored again, so the layout never needs the adaptive-deduplication plan (test switch)");
         LibUltraPkg.Util.SourceHooks.StrictOfficial = Environment.GetEnvironmentVariable("PKGTOOL_OFFICIAL_STRICT") == "1";
         if (LibUltraPkg.Util.SourceHooks.StrictOfficial)
             Console.Error.WriteLine("  [strict] PKGTOOL_OFFICIAL_STRICT=1: the non-game flag as official packages have it (console test)");
@@ -2341,8 +2376,21 @@ internal static partial class Program
             using (var inPkg = innerInPackage && PackageFileName(opts) is string pkgFile
                        ? new InnerInPackage(opts.OutputFolder!, pkgFile, opts.TemporaryDirectory ?? Path.GetTempPath()) : null)
             {
+                bool ownLayout = sourceSetIsOwn && ownChunkOf != null && !officialLayout;
+                if (ownLayout)
+                {
+                    var own = ownChunkOf!;
+                    PlayGoLayout.Enable(p => own("/" + p), detectedPlayGoChunks, explicitCount: true);
+                    Console.Error.WriteLine("  [playgo] the file data goes in the order of the game's own chunks, laid out by the official writer");
+                }
                 try { result = ProsperoPackageBuilder.Build(opts, logger: Log); }
-                finally { if (officialLayout) PlayGoLayout.Disable(); }
+                finally
+                {
+                    if (officialLayout || ownLayout) PlayGoLayout.Disable();
+                    LibUltraPkg.Util.SourceHooks.DataChunk = null;
+                }
+                if (ownLayout && PlayGoLayout.Last == null)
+                    throw new InvalidOperationException("the own PlayGo set was to be laid out, but the library never called the PlayGo hook");
                 if (officialLayout && PlayGoLayout.Last == null)
                     throw new InvalidOperationException("the official PlayGo layout was asked for, but the library never called the PlayGo hook");
                 if (inPkg != null && !inPkg.Adopted)
@@ -2596,6 +2644,39 @@ internal static partial class Program
         if (errors.Count > 0)
             Console.Error.WriteLine($"[error] {errors.Count} name(s) in the source break the format's limits; rename them first; nothing was built");
         return errors.Count == 0;
+    }
+
+    static Func<string, int> OwnAssigner(byte[] hash, byte[] ficm)
+    {
+        ulong seed = BP.ReadUInt64LittleEndian(hash.AsSpan(40)), key = BP.ReadUInt64LittleEndian(hash.AsSpan(48));
+        int n = (int)BP.ReadUInt32LittleEndian(hash.AsSpan(36));
+        var slot = new Dictionary<ulong, int>();
+        for (int i = 0; i < n && 56 + 8 * i + 8 <= hash.Length; i++) slot[BP.ReadUInt64LittleEndian(hash.AsSpan(56 + 8 * i))] = i;
+        return p => slot.TryGetValue(ProsperoPs5FlatPathTable.HashPath(p, seed, key), out var i) && 17 + 2 * i < ficm.Length
+            ? ficm[16 + 2 * i] | (ficm[17 + 2 * i] << 8) : 0;
+    }
+
+    static int OwnSetRanges(string src, Func<string, int> chunkOf, bool chunkSorted)
+    {
+        var files = InnerImagePaths(src)
+            .Where(p => LibUltraPkg.Util.SourceHooks.LengthOf(new FileInfo(Path.Combine(src, p.TrimStart('/')))) > 0)
+            .OrderBy(p => p.StartsWith("/sce_sys/", StringComparison.Ordinal) ? 0 : 1)
+            .ThenBy(p => p, Comparer<string>.Create((a, b) =>
+            {
+                var x = a.Split('/'); var y = b.Split('/');
+                for (int i = 0; i < Math.Min(x.Length, y.Length); i++)
+                {
+                    int c = string.CompareOrdinal(x[i], y[i]);
+                    if (c != 0) return c;
+                }
+                return x.Length.CompareTo(y.Length);
+            }))
+            .Select(chunkOf).ToList();
+        if (chunkSorted) files = files.OrderBy(c => c).ToList();
+        int runs = 1, last = 0;
+        foreach (int c in files)
+            if (c != last) { runs++; last = c; }
+        return last == 0 ? runs : runs + 1;
     }
 
     static List<string> InnerImagePaths(string stage)
