@@ -1808,6 +1808,7 @@ internal static partial class Program
         bool pakChunksRaised = false;
         // the game's own set from the dump is what the console expects: never replaced for the mapping
         bool sourceSetIsOwn = false, sourceSetGenerated = false;
+        Func<string, int>? ownChunkOf = null;
         try
         {
             var pgSrc = Path.Combine(srcSceSys, "playgo-chunk.dat");
@@ -1823,7 +1824,8 @@ internal static partial class Program
                 {
                     var cd = File.ReadAllBytes(pgSrc);
                     int chunks = BP.ReadUInt16LittleEndian(cd.AsSpan(0x0A)), srcRanges = (int)BP.ReadUInt32LittleEndian(cd.AsSpan(0x20));
-                    int predicted = OwnSetRanges(effectiveSource, ht, fm), limit = Math.Max(srcRanges, chunks + 1);
+                    var assign = OwnAssigner(ht, fm);
+                    int predicted = OwnSetRanges(effectiveSource, assign, chunkSorted: true), limit = Math.Max(srcRanges, chunks + 1);
                     if (predicted > limit)
                     {
                         Console.Error.WriteLine($"  [WARN] [playgo] the game's own set would lie in about {predicted} range(s) in our data order "
@@ -1831,6 +1833,7 @@ internal static partial class Program
                         sourceSetIsOwn = false;
                         regenPlayGo = true;
                     }
+                    else ownChunkOf = assign;
                 }
             }
             // the library keeps a source set's file assignments as bytes: ids above 255 would wrap
@@ -2373,8 +2376,18 @@ internal static partial class Program
             using (var inPkg = innerInPackage && PackageFileName(opts) is string pkgFile
                        ? new InnerInPackage(opts.OutputFolder!, pkgFile, opts.TemporaryDirectory ?? Path.GetTempPath()) : null)
             {
+                if (sourceSetIsOwn && ownChunkOf != null)
+                {
+                    var own = ownChunkOf;
+                    LibUltraPkg.Util.SourceHooks.DataChunk = p => own("/" + p);
+                    Console.Error.WriteLine("  [playgo] the file data goes in the order of the game's own chunks");
+                }
                 try { result = ProsperoPackageBuilder.Build(opts, logger: Log); }
-                finally { if (officialLayout) PlayGoLayout.Disable(); }
+                finally
+                {
+                    if (officialLayout) PlayGoLayout.Disable();
+                    LibUltraPkg.Util.SourceHooks.DataChunk = null;
+                }
                 if (officialLayout && PlayGoLayout.Last == null)
                     throw new InvalidOperationException("the official PlayGo layout was asked for, but the library never called the PlayGo hook");
                 if (inPkg != null && !inPkg.Adopted)
@@ -2630,14 +2643,18 @@ internal static partial class Program
         return errors.Count == 0;
     }
 
-    static int OwnSetRanges(string src, byte[] hash, byte[] ficm)
+    static Func<string, int> OwnAssigner(byte[] hash, byte[] ficm)
     {
         ulong seed = BP.ReadUInt64LittleEndian(hash.AsSpan(40)), key = BP.ReadUInt64LittleEndian(hash.AsSpan(48));
         int n = (int)BP.ReadUInt32LittleEndian(hash.AsSpan(36));
         var slot = new Dictionary<ulong, int>();
         for (int i = 0; i < n && 56 + 8 * i + 8 <= hash.Length; i++) slot[BP.ReadUInt64LittleEndian(hash.AsSpan(56 + 8 * i))] = i;
-        int ChunkOf(string p) => slot.TryGetValue(ProsperoPs5FlatPathTable.HashPath(p, seed, key), out var i) && 17 + 2 * i < ficm.Length
+        return p => slot.TryGetValue(ProsperoPs5FlatPathTable.HashPath(p, seed, key), out var i) && 17 + 2 * i < ficm.Length
             ? ficm[16 + 2 * i] | (ficm[17 + 2 * i] << 8) : 0;
+    }
+
+    static int OwnSetRanges(string src, Func<string, int> chunkOf, bool chunkSorted)
+    {
         var files = InnerImagePaths(src)
             .Where(p => LibUltraPkg.Util.SourceHooks.LengthOf(new FileInfo(Path.Combine(src, p.TrimStart('/')))) > 0)
             .OrderBy(p => p.StartsWith("/sce_sys/", StringComparison.Ordinal) ? 0 : 1)
@@ -2650,13 +2667,12 @@ internal static partial class Program
                     if (c != 0) return c;
                 }
                 return x.Length.CompareTo(y.Length);
-            }));
+            }))
+            .Select(chunkOf).ToList();
+        if (chunkSorted) files = files.OrderBy(c => c).ToList();
         int runs = 1, last = 0;
-        foreach (var p in files)
-        {
-            int c = ChunkOf(p);
+        foreach (int c in files)
             if (c != last) { runs++; last = c; }
-        }
         return last == 0 ? runs : runs + 1;
     }
 

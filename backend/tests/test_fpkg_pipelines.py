@@ -1686,14 +1686,24 @@ def test_kept_set_guard(r: Runner):
         fp.write_bytes(bytes(f))
         rc, log, out2 = _ue_build(r, x, "--deterministic"); made.append(out2)
         b = next(out2.glob("*.pkg"), None)
-        keep = out2.with_name("guard_b"); shutil.rmtree(keep, ignore_errors=True); out2.rename(keep); made.append(keep)
-        b = next(keep.glob("*.pkg"), None)
-        rc3, log3, out3 = _ue_build(r, x, "--deterministic", "--regen-playgo"); made.append(out3)
-        c = next(out3.glob("*.pkg"), None)
+        y = r.work / "guard_y"; made.append(y); shutil.rmtree(y, ignore_errors=True)
+        mf = r.work / "guard_pg.txt"; made.append(mf)
+        mf.write_text("sce_sys/playgo-chunk.dat\nsce_sys/playgo-ficm.dat\nsce_sys/playgo-hash-table.dat\n", encoding="utf-8")
+        if b:
+            r.run_tool(["extract-inner", str(b), str(y), "--members", str(mf)])
+        rd = lambda n: (y / "sce_sys" / n).read_bytes() if (y / "sce_sys" / n).is_file() else b""
+        d = rd("playgo-chunk.dat")
+        sys.path.insert(0, str(BACKEND))
+        import ps5_repair as _pr
+        n = struct.unpack_from("<H", d, 0x0A)[0] if len(d) > 0x100 else 0
+        first = struct.unpack_from("<I", d, 0xC0)[0] if n else 0
+        ranges = [struct.unpack_from("<I", d, first + 32 * i + 4)[0] for i in range(n)]
+        rules = _pr.playgo_format_rules(d, rd("playgo-ficm.dat"), rd("playgo-hash-table.dat"), own=True) if d else {"errors": ["none"], "warnings": []}
         rcv, _ = r.run_tool(["validate", str(b)]) if b else (1, "")
-        r.check("guard.regen-path", b is not None and c is not None and "[WARN] [playgo] the game's own set would lie in about" in log
-                and "as with --regen-playgo" in log and rcv == 0 and b.read_bytes() == c.read_bytes(),
-                "the scattered own set takes the regen path, byte for byte as with --regen-playgo", log[-400:])
+        r.check("guard.own-order", b is not None and "the game's own PlayGo set" in log and "order of the game's own chunks" in log
+                and rd("playgo-ficm.dat") == bytes(f) and sum(ranges) <= n + 1 and not rules["errors"] and not rules["info"] and rcv == 0,
+                "the own set is kept, its files lie in chunk order, at most one range per chunk plus the tail",
+                f"ranges {ranges} {rules} {log[-300:]}")
     finally:
         for d in made:
             shutil.rmtree(d, ignore_errors=True)
