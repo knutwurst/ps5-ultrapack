@@ -20,7 +20,7 @@ namespace PkgTool;
 
 internal static partial class Program
 {
-    const string ToolVersion = "3.0.0";
+    const string ToolVersion = "3.0.1";
     const int MaxPlayGoChunks = 1000;
 
     static int Main(string[] args)
