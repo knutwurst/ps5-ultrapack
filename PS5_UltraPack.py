@@ -107,6 +107,7 @@ _run_packaged_cli_mode()
 
 from tkinter import filedialog, messagebox, ttk
 import tkinter as tk
+import tkinter.font as tkfont
 
 try:
     import customtkinter as ctk
@@ -635,10 +636,12 @@ def set_window_appearance(win, mode: str) -> None:
 class ThinScrollbar(tk.Canvas):
     """CTkScrollbar calls update_idletasks() on every set(): a full page relayout. no thanks"""
 
-    def __init__(self, master, command, bg="transparent", thumb=None, hover=None):
+    def __init__(self, master, command, bg="transparent", thumb=None, hover=None, orient="vertical"):
         S = ui_kit.SCALE
         self._pad, self._min, self._lw = 6 * S, 30 * S, max(3, round(7 * S))
-        super().__init__(master, width=round(12 * S), highlightthickness=0, bd=0)
+        self._h = orient == "horizontal"
+        super().__init__(master, highlightthickness=0, bd=0,
+                         **({"height": round(12 * S)} if self._h else {"width": round(12 * S)}))
         self.command = command
         self._colors = {"bg": bg,
                         "thumb": thumb or ctk.ThemeManager.theme["CTkScrollbar"]["button_color"],
@@ -648,8 +651,7 @@ class ThinScrollbar(tk.Canvas):
         self._grab = None                  # pointer offset from the thumb's top while dragging
         self._hot = False
         self._wheel_px = 0.0
-        x = round(12 * S) / 2
-        self.thumb = self.create_line(x, 0, x, 0, width=self._lw, capstyle="round")
+        self.thumb = self.create_line(0, 0, 0, 0, width=self._lw, capstyle="round")
         self.bind("<Configure>", lambda e: self._draw(), add="+")
         self.bind("<Button-1>", self._press)
         self.bind("<B1-Motion>", self._drag)
@@ -721,14 +723,14 @@ class ThinScrollbar(tk.Canvas):
 
     def _geometry(self):
         """(track top, track length, thumb length) in pixels."""
-        h = self.winfo_height()
+        h = self.winfo_width() if self._h else self.winfo_height()
         lo, hi = self.span
         track = max(1.0, h - 2 * self._pad)
         return self._pad, track, min(track, max(self._min, (hi - lo) * track))
 
     def _draw(self):
         lo, hi = self.span
-        if hi - lo >= 0.999 or self.winfo_height() < 20:
+        if hi - lo >= 0.999 or (self.winfo_width() if self._h else self.winfo_height()) < 20:
             self._px = None
             self.itemconfigure(self.thumb, state="hidden")
             return
@@ -736,8 +738,13 @@ class ThinScrollbar(tk.Canvas):
         room = 1.0 - (hi - lo)
         top = top0 + (lo / room if room > 0 else 0.0) * (track - length)
         self._px = (top, top + length)
-        x, cap = float(self.cget("width")) / 2, self._lw / 2      # round caps reach past the ends
-        self.coords(self.thumb, x, top + cap, x, top + length - cap)
+        cap = self._lw / 2                                         # round caps reach past the ends
+        if self._h:
+            y = float(self.cget("height")) / 2
+            self.coords(self.thumb, top + cap, y, top + length - cap, y)
+        else:
+            x = float(self.cget("width")) / 2
+            self.coords(self.thumb, x, top + cap, x, top + length - cap)
         self.itemconfigure(self.thumb, state="normal")
 
     def _move_thumb_to(self, top):
@@ -752,15 +759,16 @@ class ThinScrollbar(tk.Canvas):
         if self._px is None:
             return
         top, bottom = self._px
-        if top <= event.y <= bottom:
-            self._grab = event.y - top
+        pos = event.x if self._h else event.y
+        if top <= pos <= bottom:
+            self._grab = pos - top
         else:
             self._grab = (bottom - top) / 2
-            self._move_thumb_to(event.y - self._grab)
+            self._move_thumb_to(pos - self._grab)
 
     def _drag(self, event):
         if self._grab is not None:
-            self._move_thumb_to(event.y - self._grab)
+            self._move_thumb_to((event.x if self._h else event.y) - self._grab)
 
     def _wheel(self, event):
         d = event.delta
@@ -770,8 +778,8 @@ class ThinScrollbar(tk.Canvas):
         return "break"
 
     def _touchpad(self, event):
-        _dx, dy = unpack_touchpad_delta(event.delta)
-        self._wheel_px -= dy
+        dx, dy = unpack_touchpad_delta(event.delta)
+        self._wheel_px -= dx if self._h else dy
         steps = int(self._wheel_px / 20)
         if steps:
             self._wheel_px -= steps * 20
@@ -8432,10 +8440,19 @@ class LibraryCheckView:
         _tags(_pal)
         watch_tree_theme(self.tree, "Lib.Treeview", self.app.kit, _tags)
         vsb = ThinScrollbar(tframe, self.tree.yview)
-        self.tree.configure(yscrollcommand=vsb.set)
-        self.tree.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=6)
-        vsb.pack(side="right", fill="y", pady=6)
-        fit_columns(self.tree)
+        self.hsb = ThinScrollbar(tframe, self.tree.xview, orient="horizontal")
+        self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=self.hsb.set)
+        tframe.grid_rowconfigure(0, weight=1)
+        tframe.grid_columnconfigure(0, weight=1)
+        self.tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=(6, 0))
+        vsb.grid(row=0, column=1, sticky="ns", pady=6)
+        self.hsb.grid(row=1, column=0, sticky="ew", padx=(6, 0), pady=(0, 4))
+        self._result_w0 = round(560 * ui_kit.SCALE)
+        _f = ttk.Style().lookup("Lib.Treeview", "font") or "TkDefaultFont"
+        try:
+            self._row_font = tkfont.nametofont(_f)
+        except tk.TclError:
+            self._row_font = tkfont.Font(font=_f)
         bottom = ctk.CTkFrame(v, fg_color="transparent")
         bottom.grid(row=6, column=0, sticky="ew", padx=18, pady=(0, 14))
         self.only_bad_var = tk.BooleanVar(value=False)
@@ -8654,11 +8671,16 @@ class LibraryCheckView:
         if self.only_bad_var.get() and r["state"] == "ok" and not self._playgo_warning(r):
             return
         tag = "problem" if r["state"] == "ok" and self._playgo_warning(r) else r["state"]
+        label = self._label(r)
         self.tree.insert("", "end", text=self.MARK.get(tag, "·"), tags=(tag,),
-                         values=(self._rel(r["path"]), self._label(r)))
+                         values=(self._rel(r["path"]), label))
+        need = self._row_font.measure(label) + round(24 * ui_kit.SCALE)
+        if need > int(self.tree.column("result", "width")):
+            self.tree.column("result", width=need)
 
     def _render(self):
         self.tree.delete(*self.tree.get_children())
+        self.tree.column("result", width=self._result_w0)
         for r in self._results:
             self._insert(r)
 

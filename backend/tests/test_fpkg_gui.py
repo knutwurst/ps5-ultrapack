@@ -3427,6 +3427,19 @@ try:
            f"{_li and (_li.replace_source, _li.output_path)} {_lcmd[-12:]}")
         if _li is not None:
             app.queue.remove(_li)
+        # a long result widens its column and scrolls sideways instead of being cut off
+        app._show_view("library"); _lv._results[0]["reasons"] = ["inner.junk: " + "long reason " * 60]
+        _lv._render(); root.update()
+        # a withdrawn Treeview always reports xview (0, 1), so check the wiring, not the scrolled position
+        _lw = int(_lv.tree.column("result", "width"))
+        ok("library.result-scrolls-sideways", _lw > _lv._result_w0 and _lw > _lv._row_font.measure("long reason " * 59)
+           and str(_lv.tree.cget("xscrollcommand")).endswith("set") and _lv.hsb.command == _lv.tree.xview
+           and _lv.hsb.winfo_manager() == "grid",
+           f"width={_lw} base={_lv._result_w0} xscroll={_lv.tree.cget('xscrollcommand')}")
+        _lv._results[0]["reasons"] = ["inner.junk: x"]; _lv._render(); root.update()
+        ok("library.result-width-resets", int(_lv.tree.column("result", "width")) == _lv._result_w0,
+           str(_lv.tree.column("result", "width")))
+        app._show_view("queue"); root.update()
         shutil.rmtree(_ld.parent, ignore_errors=True)
     # the test package was built without a keystone, so it has the default one
     _p5 = next((S / "c1_pkg").glob("*.pkg"), None)
