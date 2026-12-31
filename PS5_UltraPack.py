@@ -2844,9 +2844,8 @@ class SettingsView:
                                          hover_color=BTN_HOVER, border_width=1, border_color=BTN_BORDER, width=160,
                                          command=lambda: webbrowser.open(DONATE_URL))
         self._donate_btn.pack(anchor="w", padx=14, pady=(6, 4))
-        ctk.CTkLabel(about, text="It doesn't have to be a big donation. A few cents show me who uses the tool and "
-                                 "cares about where it goes next. That keeps me motivated, and I know I'm not "
-                                 "coding for the bin ;)",
+        ctk.CTkLabel(about, text="Any amount helps, even a small one. Your support shows me that people use "
+                                 "this project and motivates me to keep developing it.",
                      text_color=MUTED, font=ctk.CTkFont(size=11), wraplength=520, justify="left").pack(
             anchor="w", padx=14, pady=(0, 12))
         ctk.CTkButton(scroll, text="Open config folder", fg_color=BTN, text_color=WHITE, hover_color=BTN_HOVER,

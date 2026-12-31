@@ -169,7 +169,7 @@ GERMAN: dict[str, str] = {
     "By Knutwurst. The backend grew out of Bizkut's ps5-ffpfs-cli; images are built with PSBrew's MkPFS and packages with LibUltraPkg, based on SvenGDK's LibProsperoPkg. See NOTICES.md.": "Von Knutwurst. Das Backend ist aus Bizkuts ps5-ffpfs-cli entstanden; Images baut PSBrews MkPFS, Pakete LibUltraPkg auf Basis von SvenGDKs LibProsperoPkg. Siehe NOTICES.md.",
     "If you like what I do, you can buy me a coffee.": "Wenn dir gefällt, was ich mache, kannst du mir einen Kaffee ausgeben.",
     "Support me on Ko-fi": "Unterstütze mich auf Ko-fi",
-    "It doesn't have to be a big donation. A few cents show me who uses the tool and cares about where it goes next. That keeps me motivated, and I know I'm not coding for the bin ;)": "Es muss keine große Spende sein. Schon ein paar Cent zeigen mir, wer das Tool nutzt und wem wichtig ist, wie es weitergeht. Das motiviert mich, und ich weiß, dass ich nicht für die Tonne programmiere ;)",
+    "Any amount helps, even a small one. Your support shows me that people use this project and motivates me to keep developing it.": "Jeder Betrag hilft, auch ein kleiner. Deine Unterstützung zeigt mir, dass das Projekt genutzt wird, und motiviert mich, es weiterzuentwickeln.",
     "Open config folder": "Konfigurationsordner öffnen",
     "{app} comes with no warranty. You may share and change it under the GNU General Public License v3 or later.": "{app} kommt ohne jede Gewährleistung. Du darfst es unter der GNU General Public License v3 oder später weitergeben und ändern.",
     "License": "Lizenz",

@@ -3,13 +3,15 @@
 ════════════════════════════════════════════════════════════════════════
 
 ────────────────────────────────────────────────────────────────────────
-  unreleased
+  v3.0.1
 ────────────────────────────────────────────────────────────────────────
 
 UI
 
   - Verify PKGs widens the Result column to its longest line and scrolls
     sideways, so a long result is no longer cut off on a narrow window.
+
+  - The donation note in Settings has a new wording in English and German.
 
 ────────────────────────────────────────────────────────────────────────
   v3.0.0
